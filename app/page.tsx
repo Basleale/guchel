@@ -159,6 +159,13 @@ export default function Page() {
   const [heroLogoVisible, setHeroLogoVisible] = useState(false)
   const [videoEnded, setVideoEnded] = useState(false)
   const [isDraggingThumb, setIsDraggingThumb] = useState(false)
+
+  const logoRef = useRef<HTMLImageElement | null>(null)
+  const frameLeftRef = useRef<HTMLDivElement | null>(null)
+  const frameRightRef = useRef<HTMLDivElement | null>(null)
+  const heroSectionRef = useRef<HTMLElement | null>(null)
+  const heroVideoRef = useRef<HTMLVideoElement | null>(null)
+  const heroWasOutRef = useRef(false)
   const dragStateRef = useRef<{ startY: number; startScrollY: number; maxThumbY: number; scrollableDistance: number } | null>(null)
 
   useEffect(() => {
@@ -169,29 +176,69 @@ export default function Page() {
 
   useEffect(() => {
     let frame = 0
-    let previousDocked = false
+    let previousDocked = window.scrollY > 0
 
     const updateVisibility = () => {
-      const triggerY = window.innerHeight * 0.96
-      document.querySelectorAll<HTMLElement>('[data-reveal]:not(.is-visible)').forEach((node) => {
-        if (node.getBoundingClientRect().top <= triggerY) {
+      const viewportHeight = window.innerHeight
+      const enterBottom = viewportHeight * 0.94
+
+      document.querySelectorAll<HTMLElement>('[data-reveal]').forEach((node) => {
+        const rect = node.getBoundingClientRect()
+        if (rect.bottom < -12 || rect.top > viewportHeight + 12) {
+          node.classList.remove('is-visible')
+        } else if (rect.top <= enterBottom && rect.bottom >= 12) {
           node.classList.add('is-visible')
         }
       })
-      document.querySelectorAll<HTMLElement>('[data-ratchet]:not(.is-ratcheted)').forEach((node) => {
-        if (node.getBoundingClientRect().top <= triggerY) {
+
+      document.querySelectorAll<HTMLElement>('[data-ratchet]').forEach((node) => {
+        const rect = node.getBoundingClientRect()
+        if (rect.bottom < -8 || rect.top > viewportHeight + 8) {
+          node.classList.remove('is-ratcheted')
+        } else if (rect.top <= enterBottom && rect.bottom >= 8) {
           node.classList.add('is-ratcheted')
         }
       })
-      document.querySelectorAll<HTMLElement>('[data-intro-spin]:not(.is-spun)').forEach((node) => {
+
+      document.querySelectorAll<HTMLElement>('[data-intro-spin]').forEach((node) => {
         const rect = node.getBoundingClientRect()
-        if (rect.top <= window.innerHeight * 0.82 && rect.bottom > 0) {
+        if (rect.bottom < -12 || rect.top > viewportHeight + 12) {
+          node.classList.remove('is-spun')
+        } else if (rect.top <= viewportHeight * 0.85 && rect.bottom >= 20) {
           node.classList.add('is-spun')
         }
       })
+
+      if (heroSectionRef.current && heroVideoRef.current) {
+        const heroRect = heroSectionRef.current.getBoundingClientRect()
+        if (heroRect.bottom <= 0) {
+          if (!heroWasOutRef.current) {
+            heroWasOutRef.current = true
+            heroVideoRef.current.pause()
+            heroVideoRef.current.currentTime = 0
+            setVideoEnded(false)
+            setHeroLogoVisible(false)
+          }
+        } else if (heroWasOutRef.current && heroRect.bottom > 40) {
+          heroWasOutRef.current = false
+          heroVideoRef.current.currentTime = 0
+          setVideoEnded(false)
+          heroVideoRef.current.play().catch(() => {})
+        }
+      }
     }
 
     const updatePageMotion = () => {
+      const docked = window.scrollY > 0
+      if (logoRef.current) {
+        logoRef.current.classList.toggle('logo-docked', docked)
+      }
+      if (docked !== previousDocked) {
+        previousDocked = docked
+        setLogoDocked(docked)
+        if (!docked) setMobileNav(false)
+      }
+
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(() => {
         const docHeight = document.documentElement.scrollHeight
@@ -203,7 +250,11 @@ export default function Page() {
 
         rootStyle.setProperty('--gradient-position', `${boundedProgress * 100}%`)
         rootStyle.setProperty('--icons-parallax', `${-boundedProgress * 130}vh`)
-        rootStyle.setProperty('--frame-parallax', `${-window.scrollY * 0.55}px`)
+
+        const frameOffset = -(boundedProgress * viewportHeight * 1.45)
+        const frameTransform = `translate3d(0, ${frameOffset.toFixed(1)}px, 0)`
+        if (frameLeftRef.current) frameLeftRef.current.style.transform = frameTransform
+        if (frameRightRef.current) frameRightRef.current.style.transform = frameTransform
 
         const trackHeight = Math.max(100, viewportHeight - 28)
         const thumbHeight = Math.max(56, Math.min(156, (viewportHeight / Math.max(docHeight, 1)) * trackHeight))
@@ -217,13 +268,6 @@ export default function Page() {
         gradientPalettes[paletteIndex].forEach((color, index) => {
           rootStyle.setProperty(`--gradient-stop-${index}`, blendGradientColor(color, gradientPalettes[paletteIndex + 1][index], paletteBlend))
         })
-
-        const docked = window.scrollY > 0
-        if (docked !== previousDocked) {
-          previousDocked = docked
-          setLogoDocked(docked)
-          if (!docked) setMobileNav(false)
-        }
 
         updateVisibility()
       })
@@ -247,8 +291,8 @@ export default function Page() {
     const previewWidth = 220
     const previewHeight = 220
     const offset = 22
-    const x = clientX + offset + previewWidth > window.innerWidth - 28
-      ? Math.max(20, clientX - previewWidth - offset)
+    const x = clientX + offset + previewWidth > window.innerWidth - 36
+      ? Math.max(24, clientX - previewWidth - offset)
       : clientX + offset
     const y = Math.min(
       Math.max(20, clientY - previewHeight / 2),
@@ -339,8 +383,8 @@ export default function Page() {
         ))}
       </div>
     </div>
-    <div className="site-frame site-frame-left" aria-hidden="true"/>
-    <div className="site-frame site-frame-right" aria-hidden="true"/>
+    <div className="site-frame site-frame-left" aria-hidden="true"><div ref={frameLeftRef} className="site-frame-inner"/></div>
+    <div className="site-frame site-frame-right" aria-hidden="true"><div ref={frameRightRef} className="site-frame-inner"/></div>
     <div className="site-vignette" aria-hidden="true"/>
     <div className="custom-scroll-track" aria-hidden="true" onClick={handleTrackClick}>
       <div
@@ -352,25 +396,25 @@ export default function Page() {
       />
     </div>
     <header className={`site-header${logoDocked ? ' is-scrolled' : ''}`}><div className="header-brand-space" aria-hidden="true"/><button className="menu-toggle" aria-label={mobileNav ? 'ዝጋ' : 'ማስፈንጠሪያዎች'} aria-expanded={mobileNav && logoDocked} aria-controls="site-navigation" onClick={() => setMobileNav(!mobileNav)}>{mobileNav ? 'ዝጋ' : 'ማስፈንጠሪያዎች'}</button><nav id="site-navigation" className={mobileNav && logoDocked ? 'nav-open' : ''}><a href="#story" onClick={() => setMobileNav(false)}>ስለ እኛ</a><a href="#contact" onClick={() => setMobileNav(false)}>አድራሻ</a><a className="nav-order" href="https://share.beudelivery.com/Dlej9703oHKmM0NrKR6J" target="_blank" rel="noreferrer">ይዘዙ ↗</a></nav></header>
-    <img className={`hero-logo${logoDocked ? ' logo-docked' : ''}`} src="/Mlog.png" alt="ጉቸል ማዕድ" onAnimationEnd={() => setHeroLogoVisible(true)}/>
+    <img ref={logoRef} className={`hero-logo${logoDocked ? ' logo-docked' : ''}`} src="/Mlog.png" alt="ጉቸል ማዕድ" onAnimationEnd={() => setHeroLogoVisible(true)}/>
 
-    <section className="hero" id="home" aria-label="ጉቸል ማዕድ እንኳን ደህና መጡ">
-      <video className={`hero-video${heroLogoVisible ? ' video-dimmed' : ''}${videoEnded ? ' video-ended' : ''}`} autoPlay muted playsInline preload="auto" onCanPlay={(event) => event.currentTarget.classList.add('video-ready')} onEnded={(event) => { event.currentTarget.classList.add('video-ended'); setVideoEnded(true) }}><source src="/Int.mp4" type="video/mp4"/></video>
+    <section ref={heroSectionRef} className="hero" id="home" aria-label="ጉቸል ማዕድ እንኳን ደህና መጡ">
+      <video ref={heroVideoRef} className={`hero-video${heroLogoVisible ? ' video-dimmed' : ''}${videoEnded ? ' video-ended' : ''}`} autoPlay muted playsInline preload="auto" onCanPlay={(event) => event.currentTarget.classList.add('video-ready')} onEnded={() => setVideoEnded(true)}><source src="/Int.mp4" type="video/mp4"/></video>
       <div className={`hero-shade${heroLogoVisible || videoEnded ? ' is-dimmed' : ''}`}/><span className="eyebrow hero-eyebrow">ምግብ፣ ባህል፣ ቤት</span><div className="hero-copy"><p>በትጋት የተሰራ፣ በፍቅር የቀረበ</p><div className="hero-quicklinks"><a href="#story">ስለ እኛ</a><a href="#contact">አድራሻ</a></div></div>
       <div className="hero-meta"><span>ADDIS ABABA · ETHIOPIA</span><span>01 — 03</span></div>
     </section>
 
     <section className="menu-section" id="menu">
-      <div className="section-intro reveal" data-reveal><div className="section-intro-copy"><h1>የቤት ጣዕም</h1><p className="section-intro-tagline">Made With Mom!</p></div><div className="section-intro-art" data-intro-spin><img src={foodImages[0]} alt="የቤት ልዩ የፆም ምግብ" loading="eager" decoding="async"/></div></div>
+      <div className="section-intro"><div className="section-intro-copy reveal" data-reveal><h1>የቤት ጣዕም</h1><p className="section-intro-tagline">Made With Mom!</p></div><div className="section-intro-art" data-intro-spin><img src={foodImages[0]} alt="የቤት ልዩ የፆም ምግብ" loading="eager" decoding="async"/></div></div>
       <div className="menu-category meat-category"><div className="category-heading reveal" data-reveal><span className="category-number">01 / 02</span><div><span className="eyebrow dark-eyebrow">የባህል ማዕድ</span><h2>የፍስክ</h2></div><p>የተመረጡ የስጋ ምግቦች</p></div><div className="menu-layout"><div className="food-stack" aria-label="የፍስክ ምግቦች ፎቶዎች">{foodImages.slice(4).map((src, i) => <div className={`food-tile tile-${i + 1} reveal`} data-reveal key={src + i}><img src={src} alt={`የፍስክ ምግብ ${i + 1}`} loading="lazy"/><span>ጉቸል ማዕድ · {String(i + 1).padStart(2, '0')}</span></div>)}</div><div className="menu-list">{renderItems(menu.meat, 0)}</div></div></div>
       <div className="menu-category fasting-category"><div className="category-heading reveal" data-reveal><span className="category-number">02 / 02</span><div><span className="eyebrow dark-eyebrow">በእፅዋት የተሞላ</span><h2>የፆም</h2></div><p>ቀለምና ጣዕም በአንድ ማዕድ</p></div><div className="menu-layout"><div className="food-stack fasting-stack" aria-label="የፆም ምግቦች ፎቶዎች">{foodImages.slice(0, 4).map((src, i) => <div className={`food-tile tile-${i + 1} reveal`} data-reveal key={src + i}><img src={src} alt={`የፆም ምግብ ${i + 1}`} loading="lazy"/><span>ጉቸል ማዕድ · {String(i + 5).padStart(2, '0')}</span></div>)}</div><div className="menu-list">{renderItems(menu.fasting, 14)}</div></div></div>
       <div className="specials reveal" data-reveal><div className="special-title"><span className="eyebrow dark-eyebrow">ለመጋራት የተዘጋጀ</span><h3>የቤት ልዩ ምርጫ</h3><p>ለሁለትም ሆነ ለመላው ቤተሰብ።</p></div><div className="special-column"><h4>ጁስ <span>FRESH JUICE</span></h4>{renderItems(juices, 0)}</div><div className="special-column"><h4>ሃፍ ሃፍ <span>በምርጫ</span></h4>{renderItems(hafHaf, 3)}</div></div>
       <div className="menu-cta"><span>የሚወዱትን ይምረጡ</span><a href="https://share.beudelivery.com/Dlej9703oHKmM0NrKR6J" target="_blank" rel="noreferrer">BEU Delivery ↗</a></div>
     </section>
 
-    <section className="story-section" id="story"><div className="story-image reveal" data-reveal><img src="/Fisk 2.png" alt="በጋራ የሚቀርብ የኢትዮጵያ ምግብ" loading="lazy"/><span>ከእኛ ጓዳ ወደ እርስዎ ማዕድ</span></div><div className="story-copy reveal" data-reveal><span className="eyebrow">የጉቸል ታሪክ</span><h2>ታታሪ እጆች።<br/><em>ሙሉ ልብ።</em></h2><p>በባህላችን «ጉቸል» ማለት ታታሪ፣ ብርቱ እና ለሥራው የማይታክት ማለት ነው። ይህ ስም የተወለደው ሌሊቱን ሙሉ ሳይሰለቹ፣ ቀኑን ሙሉ ሳይደክሙ፣ ለቤተሰብና ለእንግዳ ምርጡን ለማቅረብ ከሚተጉ እናቶችና አባቶች መንፈስ ነው። እውነተኛ የኢትዮጵያ ምግብ ትዕግሥትን፣ ብርታትን እና ሙሉ ልብን ይጠይቃል።</p><p>በጉቸል ማዕድ ጓዳ ውስጥ እያንዳንዱ ምግብ የትጋት ውጤት ነው። ቅመማ ቅመሙ በጥንቃቄ ይዘጋጃል፤ ሽንኩርቱ እስኪበስልና ጣዕሙን እስኪሰጥ ድረስ በእርጋታ ይቁላላል። እንጀራችንም ሆነ ወጣችን «እንግዳዬ ምርጡን ይብላ» በሚል የጉቸልነት መንፈስ ይሰናዳል።</p><p>ከመጀመሪያው ሰላምታ እስከ መጨረሻው የቡና ሥነ-ሥርዓት ድረስ፣ እያንዳንዱ እንግዳ ክብርና ፍቅር እንዲሰማው ሳንታክት እንተጋለን።</p><strong>ጉቸል ማዕድ — በትጋት የተሰራ፣ በፍቅር የቀረበ!</strong></div></section>
+    <section className="story-section" id="story"><div className="story-image reveal" data-reveal><img src="/Fisk 2.png" alt="በጋራ የሚቀርብ የኢትዮጵያ ምግብ" loading="lazy"/><span>ከእኛ ጓዳ ወደ እርስዎ ገበታ</span></div><div className="story-copy reveal" data-reveal><span className="eyebrow">የጉቸል ታሪክ</span><h2>ታታሪ እጆች።<br/><em>ሙሉ ልብ።</em></h2><p>በባህላችን «ጉቸል» ማለት ታታሪ፣ ብርቱ እና ለሥራው የማይታክት ማለት ነው። ይህ ስም የተወለደው ሌሊቱን ሙሉ ሳይሰለቹ፣ ቀኑን ሙሉ ሳይደክሙ፣ ለቤተሰብና ለእንግዳ ምርጡን ለማቅረብ ከሚተጉ እናቶችና አባቶች መንፈስ ነው። እውነተኛ የኢትዮጵያ ምግብ ትዕግሥትን፣ ብርታትን እና ሙሉ ልብን ይጠይቃል።</p><p>በጉቸል ማዕድ ጓዳ ውስጥ እያንዳንዱ ምግብ የትጋት ውጤት ነው። ቅመማ ቅመሙ በጥንቃቄ ይዘጋጃል፤ ሽንኩርቱ እስኪበስልና ጣዕሙን እስኪሰጥ ድረስ በእርጋታ ይቁላላል። እንጀራችንም ሆነ ወጣችን «እንግዳዬ ምርጡን ይብላ» በሚል የጉቸልነት መንፈስ ይሰናዳል።</p><p>ከመጀመሪያው ሰላምታ እስከ መጨረሻው የቡና ሥነ-ሥርዓት ድረስ፣ እያንዳንዱ እንግዳ ክብርና ፍቅር እንዲሰማው ሳንታክት እንተጋለን።</p><strong>ጉቸል ማዕድ — በትጋት የተሰራ፣ በፍቅር የቀረበ!</strong></div></section>
 
-    <section className="contact-section" id="contact"><div className="contact-top reveal" data-reveal><span className="eyebrow">የእኛ በር ክፍት ነው</span><h2>እንገናኝ።<br/><em>ማዕዳችን ይጠብቃል።</em></h2></div><div className="contact-card reveal" data-reveal><div><span className="eyebrow dark-eyebrow">አድራሻ</span><p>ሰሚት ሳፋሪ ፍየል ቤት<br/>ከዋና ጁስ ጀርባ</p></div><div><span className="eyebrow dark-eyebrow">ስልክ</span><a href="tel:0965080879">096 508 0879</a><a href="tel:0979690303">097 969 0303</a></div><a className="contact-order" href="https://share.beudelivery.com/Dlej9703oHKmM0NrKR6J" target="_blank" rel="noreferrer">በBEU ያዝዙ ↗</a></div></section>
+    <section className="contact-section" id="contact"><div className="contact-top reveal" data-reveal><span className="eyebrow">የእኛ በር ክፍት ነው</span><h2>እንገናኝ።<br/><em>ማዕዳችን ይጠብቅዎታል!</em></h2></div><div className="contact-card reveal" data-reveal><div><span className="eyebrow dark-eyebrow">አድራሻ</span><p>ሰሚት ሳፋሪ ፍየል ቤት<br/>ከዊና ጁስ ጀርባ</p></div><div><span className="eyebrow dark-eyebrow">ስልክ</span><a href="tel:0965080879">096 508 0879</a><a href="tel:0979690303">097 969 0303</a></div><a className="contact-order" href="https://share.beudelivery.com/Dlej9703oHKmM0NrKR6J" target="_blank" rel="noreferrer">በBEU ያዝዙ ↗</a></div></section>
     <footer><a className="footer-brand" href="#home">ጉቸል ማዕድ</a><span>በትጋት የተሰራ፣ በፍቅር የቀረበ</span><a href="#home">ወደ ላይ ↑</a><small>© 2025 GUCHEL MAED · ADDIS ABABA</small></footer>
 
     {hoveredDish && !selected && (
