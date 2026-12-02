@@ -1,4 +1,4 @@
-const CACHE_NAME = 'guchel-media-v3'
+const CACHE_NAME = 'guchel-media-v4'
 
 const MEDIA_ASSETS = [
   '/Mlog.png',
@@ -12,6 +12,7 @@ const MEDIA_ASSETS = [
   '/Fisk%203.png',
   '/Fisk%204.png',
   '/Int.mp4',
+  '/Intmob.mp4',
 ]
 
 self.addEventListener('install', (event) => {

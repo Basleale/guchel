@@ -2,15 +2,23 @@
 
 import { useEffect, useRef, useState } from 'react'
 
+type ReviewItem = {
+  name: string
+  review: string
+  date: string
+}
+
 const menu = {
   fasting: ['አገልግል','ሽሮ','በየአይነት','ምስር','ድርቆሽ','ተጋቢኖ','ሱፍ ፍትፍት','ጨጨብሳ','ጥብስ ተፈርሾ','ፉል','ፋታ','ቲማቲም ለብለብ','ፓስታ በስጎ','ፓስታ በአትክልት'],
   meat: ['ቅቅል','ቀይ ወጥ','ጥብስ ፍርፍር','ቋንጣ ፍርፍር','ክትፎ ፍርፍር','ድርቆሽ በቋንጣ','ፋታ በስጋ','እንቁላል በስጋ','ቦዘና','ጎመም በስጋ','የበግ ዱለት','የበሬ ዱለት','ምስር በስጋ','ፓስታ በስጋ'],
 }
+
+/* Warm, popping restaurant palettes — dominant rich brown with amber, honey & terracotta (no green wash) */
 const gradientPalettes: number[][][] = [
-  [[242, 230, 212], [223, 189, 140], [183, 128, 78], [101, 67, 43], [43, 27, 17]],
-  [[239, 236, 214], [203, 202, 145], [145, 149, 92], [70, 82, 52], [28, 35, 22]],
-  [[244, 227, 210], [219, 169, 130], [184, 111, 76], [104, 56, 41], [41, 23, 18]],
-  [[242, 230, 212], [223, 189, 140], [183, 128, 78], [101, 67, 43], [43, 27, 17]],
+  [[248, 232, 208], [232, 184, 122], [192, 118, 56], [104, 56, 30], [38, 20, 12]],
+  [[250, 229, 204], [228, 166, 108], [186, 98, 54], [98, 46, 26], [36, 17, 11]],
+  [[246, 231, 208], [226, 176, 114], [178, 108, 52], [94, 52, 28], [34, 18, 11]],
+  [[248, 232, 208], [232, 184, 122], [192, 118, 56], [104, 56, 30], [38, 20, 12]],
 ]
 const blendGradientColor = (from: number[], to: number[], amount: number) =>
   `rgb(${from.map((channel, index) => Math.round(channel + (to[index] - channel) * amount)).join(' ')})`
@@ -35,57 +43,57 @@ const floatingIcons = [
   { type: 'bowl', top: '2%', left: '5%', size: 32, duration: 16, delay: -2 },
   { type: 'chili', top: '4%', left: '22%', size: 26, duration: 19, delay: -7 },
   { type: 'leaf', top: '3%', left: '42%', size: 30, duration: 15, delay: -11 },
-  { type: 'cup', top: '5%', left: '63%', size: 28, duration: 18, delay: -4 },
-  { type: 'plate', top: '3%', left: '84%', size: 34, duration: 21, delay: -9 },
+  { type: 'berele', top: '5%', left: '63%', size: 30, duration: 18, delay: -4 },
+  { type: 'mesob', top: '3%', left: '84%', size: 36, duration: 21, delay: -9 },
   { type: 'utensils', top: '9%', left: '14%', size: 28, duration: 17, delay: -14 },
   { type: 'bowl', top: '11%', left: '34%', size: 32, duration: 20, delay: -3 },
   { type: 'chili', top: '10%', left: '54%', size: 24, duration: 15, delay: -12 },
   { type: 'leaf', top: '9%', left: '75%', size: 28, duration: 19, delay: -6 },
-  { type: 'cup', top: '12%', left: '93%', size: 30, duration: 16, delay: -10 },
-  { type: 'plate', top: '16%', left: '6%', size: 34, duration: 22, delay: -5 },
+  { type: 'berele', top: '12%', left: '93%', size: 30, duration: 16, delay: -10 },
+  { type: 'mesob', top: '16%', left: '6%', size: 36, duration: 22, delay: -5 },
   { type: 'utensils', top: '18%', left: '26%', size: 26, duration: 17, delay: -13 },
   { type: 'chili', top: '19%', left: '47%', size: 24, duration: 18, delay: -8 },
   { type: 'bowl', top: '17%', left: '68%', size: 32, duration: 16, delay: -1 },
   { type: 'leaf', top: '20%', left: '88%', size: 30, duration: 20, delay: -15 },
-  { type: 'cup', top: '24%', left: '11%', size: 30, duration: 17, delay: -6 },
-  { type: 'plate', top: '26%', left: '32%', size: 34, duration: 21, delay: -11 },
+  { type: 'berele', top: '24%', left: '11%', size: 30, duration: 17, delay: -6 },
+  { type: 'mesob', top: '26%', left: '32%', size: 36, duration: 21, delay: -11 },
   { type: 'utensils', top: '27%', left: '56%', size: 28, duration: 16, delay: -4 },
   { type: 'chili', top: '25%', left: '78%', size: 26, duration: 19, delay: -9 },
   { type: 'bowl', top: '29%', left: '94%', size: 32, duration: 15, delay: -12 },
   { type: 'leaf', top: '33%', left: '4%', size: 32, duration: 18, delay: -3 },
-  { type: 'cup', top: '35%', left: '21%', size: 28, duration: 16, delay: -14 },
+  { type: 'berele', top: '35%', left: '21%', size: 30, duration: 16, delay: -14 },
   { type: 'bowl', top: '36%', left: '43%', size: 30, duration: 20, delay: -7 },
-  { type: 'plate', top: '34%', left: '65%', size: 36, duration: 17, delay: -2 },
+  { type: 'mesob', top: '34%', left: '65%', size: 36, duration: 17, delay: -2 },
   { type: 'utensils', top: '37%', left: '85%', size: 30, duration: 19, delay: -10 },
   { type: 'chili', top: '42%', left: '12%', size: 26, duration: 15, delay: -5 },
   { type: 'leaf', top: '44%', left: '33%', size: 28, duration: 21, delay: -13 },
-  { type: 'cup', top: '45%', left: '54%', size: 30, duration: 17, delay: -8 },
+  { type: 'berele', top: '45%', left: '54%', size: 30, duration: 17, delay: -8 },
   { type: 'bowl', top: '43%', left: '75%', size: 34, duration: 18, delay: -1 },
-  { type: 'plate', top: '47%', left: '92%', size: 32, duration: 20, delay: -11 },
+  { type: 'mesob', top: '47%', left: '92%', size: 34, duration: 20, delay: -11 },
   { type: 'utensils', top: '51%', left: '7%', size: 28, duration: 16, delay: -6 },
   { type: 'chili', top: '53%', left: '27%', size: 26, duration: 19, delay: -15 },
   { type: 'leaf', top: '52%', left: '49%', size: 32, duration: 17, delay: -4 },
-  { type: 'cup', top: '54%', left: '70%', size: 28, duration: 15, delay: -9 },
+  { type: 'berele', top: '54%', left: '70%', size: 30, duration: 15, delay: -9 },
   { type: 'bowl', top: '56%', left: '89%', size: 30, duration: 18, delay: -3 },
-  { type: 'plate', top: '60%', left: '15%', size: 34, duration: 21, delay: -7 },
+  { type: 'mesob', top: '60%', left: '15%', size: 36, duration: 21, delay: -7 },
   { type: 'utensils', top: '62%', left: '36%', size: 28, duration: 16, delay: -12 },
   { type: 'chili', top: '63%', left: '58%', size: 24, duration: 19, delay: -2 },
   { type: 'leaf', top: '61%', left: '79%', size: 30, duration: 17, delay: -10 },
-  { type: 'cup', top: '66%', left: '5%', size: 28, duration: 20, delay: -5 },
+  { type: 'berele', top: '66%', left: '5%', size: 30, duration: 20, delay: -5 },
   { type: 'bowl', top: '69%', left: '24%', size: 32, duration: 15, delay: -13 },
-  { type: 'plate', top: '70%', left: '46%', size: 34, duration: 18, delay: -8 },
+  { type: 'mesob', top: '70%', left: '46%', size: 36, duration: 18, delay: -8 },
   { type: 'utensils', top: '68%', left: '67%', size: 26, duration: 21, delay: -1 },
   { type: 'chili', top: '72%', left: '87%', size: 28, duration: 16, delay: -14 },
   { type: 'leaf', top: '77%', left: '11%', size: 30, duration: 19, delay: -6 },
-  { type: 'cup', top: '79%', left: '32%', size: 28, duration: 17, delay: -11 },
+  { type: 'berele', top: '79%', left: '32%', size: 30, duration: 17, delay: -11 },
   { type: 'bowl', top: '80%', left: '53%', size: 32, duration: 20, delay: -4 },
-  { type: 'plate', top: '78%', left: '74%', size: 34, duration: 15, delay: -9 },
+  { type: 'mesob', top: '78%', left: '74%', size: 36, duration: 15, delay: -9 },
   { type: 'utensils', top: '82%', left: '93%', size: 28, duration: 18, delay: -3 },
   { type: 'chili', top: '87%', left: '6%', size: 26, duration: 17, delay: -12 },
   { type: 'leaf', top: '89%', left: '26%', size: 30, duration: 19, delay: -7 },
-  { type: 'cup', top: '91%', left: '48%', size: 28, duration: 16, delay: -2 },
+  { type: 'berele', top: '91%', left: '48%', size: 30, duration: 16, delay: -2 },
   { type: 'bowl', top: '88%', left: '69%', size: 32, duration: 21, delay: -15 },
-  { type: 'plate', top: '93%', left: '88%', size: 34, duration: 18, delay: -5 },
+  { type: 'mesob', top: '93%', left: '88%', size: 36, duration: 18, delay: -5 },
 ] as const
 
 function FoodIcon({ type, size }: { type: (typeof floatingIcons)[number]['type']; size: number }) {
@@ -116,13 +124,11 @@ function FoodIcon({ type, size }: { type: (typeof floatingIcons)[number]['type']
           <path d="M17 5c1-1.5 2.5-2 4-2" />
         </svg>
       )
-    case 'cup':
+    case 'berele':
       return (
         <svg {...props}>
-          <path d="M5 9h11v6a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5V9Z" />
-          <path d="M16 10h2a2.5 2.5 0 0 1 0 5h-2" />
-          <path d="M9 5c0-1 1-1.5 1-2.5" />
-          <path d="M13 5c0-1 1-1.5 1-2.5" />
+          <path d="M8.5 3.5c0-.7 7-.7 7 0 0 .8-1.3 1.3-1.7 1.7v4c2.8 1.4 4.4 4 4.4 6.8 0 2.8-1.7 4.8-3.7 5h-5c-2-.2-3.7-2.2-3.7-5 0-2.8 1.6-5.4 4.4-6.8v-4c-.4-.4-1.7-.9-1.7-1.7Z" />
+          <path d="M10.2 6.8h3.6" />
         </svg>
       )
     case 'leaf':
@@ -132,11 +138,14 @@ function FoodIcon({ type, size }: { type: (typeof floatingIcons)[number]['type']
           <path d="M6 17c3-3 7-6 12-10" />
         </svg>
       )
-    case 'plate':
+    case 'mesob':
       return (
         <svg {...props}>
-          <circle cx="12" cy="12" r="9" />
-          <circle cx="12" cy="12" r="5" />
+          <circle cx="12" cy="4.2" r="1.5" />
+          <path d="M10.7 5.4 5.5 11.5h13L13.3 5.4" />
+          <path d="M4.5 11.5h15c0 1.4-.9 2.3-2 2.3H6.5c-1.1 0-2-.9-2-2.3Z" />
+          <path d="M8.5 13.8 5 20.5h14l-3.5-6.7" />
+          <path d="M8.5 9.6 10.2 8.3 12 9.6 13.8 8.3 15.5 9.6" />
         </svg>
       )
     case 'utensils':
@@ -151,6 +160,25 @@ function FoodIcon({ type, size }: { type: (typeof floatingIcons)[number]['type']
   }
 }
 
+function PhoneIcon() {
+  return (
+    <svg
+      className="phone-icon"
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92Z" />
+    </svg>
+  )
+}
+
 export default function Page() {
   const [selected, setSelected] = useState<string | null>(null)
   const [hoveredDish, setHoveredDish] = useState<{ src: string; x: number; y: number } | null>(null)
@@ -159,6 +187,13 @@ export default function Page() {
   const [heroLogoVisible, setHeroLogoVisible] = useState(false)
   const [videoEnded, setVideoEnded] = useState(false)
   const [isDraggingThumb, setIsDraggingThumb] = useState(false)
+  const [isMobileVideo, setIsMobileVideo] = useState(false)
+
+  const [reviews, setReviews] = useState<ReviewItem[]>([])
+  const [reviewerName, setReviewerName] = useState('')
+  const [reviewText, setReviewText] = useState('')
+  const [submittingReview, setSubmittingReview] = useState(false)
+  const [reviewStatus, setReviewStatus] = useState<string | null>(null)
 
   const logoRef = useRef<HTMLImageElement | null>(null)
   const frameLeftRef = useRef<HTMLDivElement | null>(null)
@@ -172,6 +207,23 @@ export default function Page() {
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('/sw.js').catch(() => {})
     }
+  }, [])
+
+  useEffect(() => {
+    fetch('/api/reviews')
+      .then((res) => (res.ok ? res.json() : { reviews: [] }))
+      .then((data) => {
+        if (Array.isArray(data.reviews)) setReviews(data.reviews)
+      })
+      .catch(() => {})
+  }, [])
+
+  useEffect(() => {
+    const mediaQuery = window.matchMedia('(max-width: 800px)')
+    const syncVideoSource = () => setIsMobileVideo(mediaQuery.matches)
+    syncVideoSource()
+    mediaQuery.addEventListener('change', syncVideoSource)
+    return () => mediaQuery.removeEventListener('change', syncVideoSource)
   }, [])
 
   useEffect(() => {
@@ -287,6 +339,33 @@ export default function Page() {
     }
   }, [])
 
+  const handleReviewSubmit = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (!reviewerName.trim() || !reviewText.trim() || submittingReview) return
+    setSubmittingReview(true)
+    setReviewStatus(null)
+    try {
+      const res = await fetch('/api/reviews', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: reviewerName, review: reviewText }),
+      })
+      if (res.ok) {
+        const data = await res.json()
+        if (Array.isArray(data.reviews)) setReviews(data.reviews)
+        setReviewerName('')
+        setReviewText('')
+        setReviewStatus('አስተያየትዎ ተልኳል — እናመሰግናለን!')
+      } else {
+        setReviewStatus('አስተያየቱን መላክ አልተቻለም። እባክዎ እንደገና ይሞክሩ።')
+      }
+    } catch {
+      setReviewStatus('አስተያየቱን መላክ አልተቻለም። እባክዎ እንደገና ይሞክሩ።')
+    } finally {
+      setSubmittingReview(false)
+    }
+  }
+
   const updateHoverPosition = (dish: string, clientX: number, clientY: number) => {
     const previewWidth = 220
     const previewHeight = 220
@@ -357,6 +436,7 @@ export default function Page() {
       onMouseMove={(event) => updateHoverPosition(item, event.clientX, event.clientY)}
       onMouseLeave={() => setHoveredDish(null)}
     >
+      <img className="dish-row-thumb" src={getDishImage(item)} alt="" loading="lazy" aria-hidden="true" />
       <span>{item}</span><i aria-hidden="true"/><span className="dish-arrow">↗</span>
       <span className="sr-only">የ{item} ምግብን ለማዘዝ ይምረጡ</span>
       <span className="dish-index">{String(index + offset + 1).padStart(2, '0')}</span>
@@ -385,6 +465,8 @@ export default function Page() {
     </div>
     <div className="site-frame site-frame-left" aria-hidden="true"><div ref={frameLeftRef} className="site-frame-inner"/></div>
     <div className="site-frame site-frame-right" aria-hidden="true"><div ref={frameRightRef} className="site-frame-inner"/></div>
+    <div className="site-frame-mobile site-frame-top" aria-hidden="true"/>
+    <div className="site-frame-mobile site-frame-bottom" aria-hidden="true"/>
     <div className="site-vignette" aria-hidden="true"/>
     <div className="custom-scroll-track" aria-hidden="true" onClick={handleTrackClick}>
       <div
@@ -395,12 +477,24 @@ export default function Page() {
         onPointerCancel={handleThumbPointerUp}
       />
     </div>
-    <header className={`site-header${logoDocked ? ' is-scrolled' : ''}`}><div className="header-brand-space" aria-hidden="true"/><button className="menu-toggle" aria-label={mobileNav ? 'ዝጋ' : 'ማስፈንጠሪያዎች'} aria-expanded={mobileNav && logoDocked} aria-controls="site-navigation" onClick={() => setMobileNav(!mobileNav)}>{mobileNav ? 'ዝጋ' : 'ማስፈንጠሪያዎች'}</button><nav id="site-navigation" className={mobileNav && logoDocked ? 'nav-open' : ''}><a href="#story" onClick={() => setMobileNav(false)}>ስለ እኛ</a><a href="#contact" onClick={() => setMobileNav(false)}>አድራሻ</a><a className="nav-order" href="https://share.beudelivery.com/Dlej9703oHKmM0NrKR6J" target="_blank" rel="noreferrer">ይዘዙ ↗</a></nav></header>
+    <header className={`site-header${logoDocked ? ' is-scrolled' : ''}`}><div className="header-brand-space" aria-hidden="true"/><button className="menu-toggle" aria-label={mobileNav ? 'ዝጋ' : 'ማስፈንጠሪያዎች'} aria-expanded={mobileNav && logoDocked} aria-controls="site-navigation" onClick={() => setMobileNav(!mobileNav)}>{mobileNav ? 'ዝጋ' : 'ማስፈንጠሪያዎች'}</button><nav id="site-navigation" className={mobileNav && logoDocked ? 'nav-open' : ''}><a href="#story" onClick={() => setMobileNav(false)}>ስለ እኛ</a><a href="#reviews" onClick={() => setMobileNav(false)}>አስተያየቶች</a><a href="#contact" onClick={() => setMobileNav(false)}>አድራሻ</a><a className="nav-order" href="https://share.beudelivery.com/Dlej9703oHKmM0NrKR6J" target="_blank" rel="noreferrer">ይዘዙ ↗</a></nav></header>
     <img ref={logoRef} className={`hero-logo${logoDocked ? ' logo-docked' : ''}`} src="/Mlog.png" alt="ጉቸል ማዕድ" onAnimationEnd={() => setHeroLogoVisible(true)}/>
 
     <section ref={heroSectionRef} className="hero" id="home" aria-label="ጉቸል ማዕድ እንኳን ደህና መጡ">
-      <video ref={heroVideoRef} className={`hero-video${heroLogoVisible ? ' video-dimmed' : ''}${videoEnded ? ' video-ended' : ''}`} autoPlay muted playsInline preload="auto" onCanPlay={(event) => event.currentTarget.classList.add('video-ready')} onEnded={() => setVideoEnded(true)}><source src="/Int.mp4" type="video/mp4"/></video>
-      <div className={`hero-shade${heroLogoVisible || videoEnded ? ' is-dimmed' : ''}`}/><span className="eyebrow hero-eyebrow">ምግብ፣ ባህል፣ ቤት</span><div className="hero-copy"><p>በትጋት የተሰራ፣ በፍቅር የቀረበ</p><div className="hero-quicklinks"><a href="#story">ስለ እኛ</a><a href="#contact">አድራሻ</a></div></div>
+      <video
+        key={isMobileVideo ? 'mobile-video' : 'desktop-video'}
+        ref={heroVideoRef}
+        className={`hero-video${heroLogoVisible ? ' video-dimmed' : ''}${videoEnded ? ' video-ended' : ''}`}
+        autoPlay
+        muted
+        playsInline
+        preload="auto"
+        onCanPlay={(event) => event.currentTarget.classList.add('video-ready')}
+        onEnded={() => setVideoEnded(true)}
+      >
+        <source src={isMobileVideo ? '/Intmob.mp4' : '/Int.mp4'} type="video/mp4"/>
+      </video>
+      <div className={`hero-shade${heroLogoVisible || videoEnded ? ' is-dimmed' : ''}`}/><span className="eyebrow hero-eyebrow">ምግብ፣ ባህል፣ ቤት</span><div className="hero-copy"><p>በትጋት የተሰራ፣ በፍቅር የቀረበ</p><div className="hero-quicklinks"><a className="hero-review-btn" href="#reviews">አስተያየት ይስጡ</a></div></div>
       <div className="hero-meta"><span>ADDIS ABABA · ETHIOPIA</span><span>01 — 03</span></div>
     </section>
 
@@ -412,9 +506,87 @@ export default function Page() {
       <div className="menu-cta"><span>የሚወዱትን ይምረጡ</span><a href="https://share.beudelivery.com/Dlej9703oHKmM0NrKR6J" target="_blank" rel="noreferrer">BEU Delivery ↗</a></div>
     </section>
 
-    <section className="story-section" id="story"><div className="story-image reveal" data-reveal><img src="/Fisk 2.png" alt="በጋራ የሚቀርብ የኢትዮጵያ ምግብ" loading="lazy"/><span>ከእኛ ጓዳ ወደ እርስዎ ገበታ</span></div><div className="story-copy reveal" data-reveal><span className="eyebrow">የጉቸል ታሪክ</span><h2>ታታሪ እጆች።<br/><em>ሙሉ ልብ።</em></h2><p>በባህላችን «ጉቸል» ማለት ታታሪ፣ ብርቱ እና ለሥራው የማይታክት ማለት ነው። ይህ ስም የተወለደው ሌሊቱን ሙሉ ሳይሰለቹ፣ ቀኑን ሙሉ ሳይደክሙ፣ ለቤተሰብና ለእንግዳ ምርጡን ለማቅረብ ከሚተጉ እናቶችና አባቶች መንፈስ ነው። እውነተኛ የኢትዮጵያ ምግብ ትዕግሥትን፣ ብርታትን እና ሙሉ ልብን ይጠይቃል።</p><p>በጉቸል ማዕድ ጓዳ ውስጥ እያንዳንዱ ምግብ የትጋት ውጤት ነው። ቅመማ ቅመሙ በጥንቃቄ ይዘጋጃል፤ ሽንኩርቱ እስኪበስልና ጣዕሙን እስኪሰጥ ድረስ በእርጋታ ይቁላላል። እንጀራችንም ሆነ ወጣችን «እንግዳዬ ምርጡን ይብላ» በሚል የጉቸልነት መንፈስ ይሰናዳል።</p><p>ከመጀመሪያው ሰላምታ እስከ መጨረሻው የቡና ሥነ-ሥርዓት ድረስ፣ እያንዳንዱ እንግዳ ክብርና ፍቅር እንዲሰማው ሳንታክት እንተጋለን።</p><strong>ጉቸል ማዕድ — በትጋት የተሰራ፣ በፍቅር የቀረበ!</strong></div></section>
+    <section className="story-section" id="story"><div className="story-image reveal" data-reveal><img src="/Fisk 2.png" alt="በጋራ የሚቀርብ የኢትዮጵያ ምግብ" loading="lazy"/><span>ከእኛ ጓዳ ወደ እርስዎ ማዕድ</span></div><div className="story-copy reveal" data-reveal><span className="eyebrow">የጉቸል ታሪክ</span><h2>ታታሪ እጆች።<br/><em>ሙሉ ልብ።</em></h2><p>በባህላችን «ጉቸል» ማለት ታታሪ፣ ብርቱ እና ለሥራው የማይታክት ማለት ነው። ይህ ስም የተወለደው ሌሊቱን ሙሉ ሳይሰለቹ፣ ቀኑን ሙሉ ሳይደክሙ፣ ለቤተሰብና ለእንግዳ ምርጡን ለማቅረብ ከሚተጉ እናቶችና አባቶች መንፈስ ነው። እውነተኛ የኢትዮጵያ ምግብ ትዕግሥትን፣ ብርታትን እና ሙሉ ልብን ይጠይቃል።</p><p>በጉቸል ማዕድ ጓዳ ውስጥ እያንዳንዱ ምግብ የትጋት ውጤት ነው። ቅመማ ቅመሙ በጥንቃቄ ይዘጋጃል፤ ሽንኩርቱ እስኪበስልና ጣዕሙን እስኪሰጥ ድረስ በእርጋታ ይቁላላል። እንጀራችንም ሆነ ወጣችን «እንግዳዬ ምርጡን ይብላ» በሚል የጉቸልነት መንፈስ ይሰናዳል።</p><p>ከመጀመሪያው ሰላምታ እስከ መጨረሻው የቡና ሥነ-ሥርዓት ድረስ፣ እያንዳንዱ እንግዳ ክብርና ፍቅር እንዲሰማው ሳንታክት እንተጋለን።</p><strong>ጉቸል ማዕድ — በትጋት የተሰራ፣ በፍቅር የቀረበ!</strong></div></section>
 
-    <section className="contact-section" id="contact"><div className="contact-top reveal" data-reveal><span className="eyebrow">የእኛ በር ክፍት ነው</span><h2>እንገናኝ።<br/><em>ማዕዳችን ይጠብቅዎታል!</em></h2></div><div className="contact-card reveal" data-reveal><div><span className="eyebrow dark-eyebrow">አድራሻ</span><p>ሰሚት ሳፋሪ ፍየል ቤት<br/>ከዊና ጁስ ጀርባ</p></div><div><span className="eyebrow dark-eyebrow">ስልክ</span><a href="tel:0965080879">096 508 0879</a><a href="tel:0979690303">097 969 0303</a></div><a className="contact-order" href="https://share.beudelivery.com/Dlej9703oHKmM0NrKR6J" target="_blank" rel="noreferrer">በBEU ያዝዙ ↗</a></div></section>
+    <section className="reviews-section" id="reviews">
+      <div className="reviews-header reveal" data-reveal>
+        <span className="eyebrow">የእንግዶቻችን ድምፅ</span>
+        <h2>አስተያየት ይስጡ።<br/><em>ጣዕሙን ያጋሩ።</em></h2>
+      </div>
+      <div className="reviews-layout">
+        <form className="review-form reveal" data-reveal onSubmit={handleReviewSubmit}>
+          <label>
+            <span>ስምዎ / Your Name</span>
+            <input
+              type="text"
+              value={reviewerName}
+              onChange={(e) => setReviewerName(e.target.value)}
+              placeholder="ስምዎን ያስገቡ..."
+              required
+              maxLength={60}
+            />
+          </label>
+          <label>
+            <span>አስተያየትዎ / Your Review</span>
+            <textarea
+              rows={4}
+              value={reviewText}
+              onChange={(e) => setReviewText(e.target.value)}
+              placeholder="ስለ ምግባችን እና አገልግሎታችን ያሎትን አስተያየት ይጻፉ..."
+              required
+              maxLength={500}
+            />
+          </label>
+          <button type="submit" disabled={submittingReview}>
+            {submittingReview ? 'በመላክ ላይ...' : 'አስተያየት ይላኩ ↗'}
+          </button>
+          {reviewStatus && <p className="review-status">{reviewStatus}</p>}
+        </form>
+
+        <div className="reviews-list reveal" data-reveal>
+          {reviews.length === 0 ? (
+            <p className="reviews-empty">የመጀመሪያውን አስተያየት ይጻፉ — ሃሳብዎን መስማት እንወዳለን!</p>
+          ) : (
+            reviews.map((item, idx) => (
+              <article className="review-card" key={`${item.name}-${idx}`}>
+                <p className="review-body">“{item.review}”</p>
+                <div className="review-meta">
+                  <strong>{item.name}</strong>
+                  {item.date && <span>{item.date}</span>}
+                </div>
+              </article>
+            ))
+          )}
+        </div>
+      </div>
+    </section>
+
+    <section className="contact-section" id="contact">
+      <div className="contact-top reveal" data-reveal>
+        <span className="eyebrow">የእኛ በር ክፍት ነው</span>
+        <h2>እንገናኝ።<br/><em>ማዕዳችን ይጠብቃል።</em></h2>
+      </div>
+      <div className="contact-card reveal" data-reveal>
+        <div>
+          <span className="eyebrow dark-eyebrow">አድራሻ</span>
+          <p>ሰሚት ሳፋሪ ፍየል ቤት<br/>ከዋና ጁስ ጀርባ</p>
+          <a
+            className="maps-button"
+            href="https://www.google.com/maps/place/Guchel+ma%E2%80%99ed/@9.0107274,38.8504039,755m/data=!3m2!1e3!4b1!4m6!3m5!1s0x164b9b004b6860c9:0x4249889eaf84c18f!8m2!3d9.0107221!4d38.8529788!16s%2Fg%2F11yltt14gy?entry=ttu&g_ep=EgoyMDI2MTEyMy4wIKXMDSoASAFQAw%3D%3D"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Maps ↗
+          </a>
+        </div>
+        <div>
+          <span className="eyebrow dark-eyebrow">ስልክ</span>
+          <a className="phone-link" href="tel:0965080879"><PhoneIcon /><span>096 508 0879</span></a>
+          <a className="phone-link" href="tel:0979690303"><PhoneIcon /><span>097 969 0303</span></a>
+        </div>
+        <a className="contact-order" href="https://share.beudelivery.com/Dlej9703oHKmM0NrKR6J" target="_blank" rel="noreferrer">በBEU ያዝዙ ↗</a>
+      </div>
+    </section>
     <footer><a className="footer-brand" href="#home">ጉቸል ማዕድ</a><span>በትጋት የተሰራ፣ በፍቅር የቀረበ</span><a href="#home">ወደ ላይ ↑</a><small>© 2025 GUCHEL MAED · ADDIS ABABA</small></footer>
 
     {hoveredDish && !selected && (
