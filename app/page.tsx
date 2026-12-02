@@ -564,12 +564,12 @@ export default function Page() {
     <section className="contact-section" id="contact">
       <div className="contact-top reveal" data-reveal>
         <span className="eyebrow">የእኛ በር ክፍት ነው</span>
-        <h2>እንገናኝ።<br/><em>ማዕዳችን ይጠብቃል።</em></h2>
+        <h2>እንገናኝ።<br/><em>ማዕዳችን ይጠብቅዎታል።</em></h2>
       </div>
       <div className="contact-card reveal" data-reveal>
         <div>
           <span className="eyebrow dark-eyebrow">አድራሻ</span>
-          <p>ሰሚት ሳፋሪ ፍየል ቤት<br/>ከዋና ጁስ ጀርባ</p>
+          <p>ሰሚት ሳፋሪ ፍየል ቤት<br/>ከዊና ጁስ ጀርባ</p>
           <a
             className="maps-button"
             href="https://www.google.com/maps/place/Guchel+ma%E2%80%99ed/@9.0107274,38.8504039,755m/data=!3m2!1e3!4b1!4m6!3m5!1s0x164b9b004b6860c9:0x4249889eaf84c18f!8m2!3d9.0107221!4d38.8529788!16s%2Fg%2F11yltt14gy?entry=ttu&g_ep=EgoyMDI2MTEyMy4wIKXMDSoASAFQAw%3D%3D"
