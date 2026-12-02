@@ -3,9 +3,9 @@
 import { useEffect, useRef, useState } from 'react'
 
 type ReviewItem = {
+  index: number
   name: string
   review: string
-  date: string
 }
 
 const menu = {
@@ -210,7 +210,7 @@ export default function Page() {
   }, [])
 
   useEffect(() => {
-    fetch('/api/reviews')
+    fetch('/api/reviews', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : { reviews: [] }))
       .then((data) => {
         if (Array.isArray(data.reviews)) setReviews(data.reviews)
@@ -350,14 +350,14 @@ export default function Page() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: reviewerName, review: reviewText }),
       })
-      if (res.ok) {
-        const data = await res.json()
+      const data = await res.json().catch(() => null)
+      if (res.ok && data) {
         if (Array.isArray(data.reviews)) setReviews(data.reviews)
         setReviewerName('')
         setReviewText('')
         setReviewStatus('አስተያየትዎ ተልኳል — እናመሰግናለን!')
       } else {
-        setReviewStatus('አስተያየቱን መላክ አልተቻለም። እባክዎ እንደገና ይሞክሩ።')
+        setReviewStatus(data?.error || `አስተያየቱን መላክ አልተቻለም (${res.status})።`)
       }
     } catch {
       setReviewStatus('አስተያየቱን መላክ አልተቻለም። እባክዎ እንደገና ይሞክሩ።')
@@ -547,12 +547,12 @@ export default function Page() {
           {reviews.length === 0 ? (
             <p className="reviews-empty">የመጀመሪያውን አስተያየት ይጻፉ — ሃሳብዎን መስማት እንወዳለን!</p>
           ) : (
-            reviews.map((item, idx) => (
-              <article className="review-card" key={`${item.name}-${idx}`}>
+            reviews.map((item) => (
+              <article className="review-card" key={item.index}>
                 <p className="review-body">“{item.review}”</p>
                 <div className="review-meta">
                   <strong>{item.name}</strong>
-                  {item.date && <span>{item.date}</span>}
+                  <span>#{String(item.index).padStart(2, '0')}</span>
                 </div>
               </article>
             ))
