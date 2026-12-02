@@ -6,6 +6,9 @@ export const metadata: Metadata = {
   title: 'ጉቸል ማዕድ | በትጋት የተሰራ፣ በፍቅር የቀረበ',
   description: 'ጉቸል ማዕድ — የኢትዮጵያ ባህላዊ ምግብ፣ በትጋት የተሰራ እና በፍቅር የቀረበ። ሰሚት ሳፋሪ፣ አዲስ አበባ።',
   generator: 'v0.app',
+  other: {
+    google: 'notranslate',
+  },
   icons: {
     icon: [
       {
@@ -39,7 +42,7 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="am">
+    <html lang="am" translate="no" className="notranslate">
       <body className="antialiased">
         {children}
         {process.env.NODE_ENV === 'production' && <Analytics />}
