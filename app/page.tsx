@@ -1,17 +1,70 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 type ReviewItem = {
+  id: string
   index: number
   name: string
   review: string
 }
 
-const menu = {
-  fasting: ['አገልግል','ሽሮ','በየአይነት','ምስር','ድርቆሽ','ተጋቢኖ','ሱፍ ፍትፍት','ጨጨብሳ','ጥብስ ተፈርሾ','ፉል','ፋታ','ቲማቲም ለብለብ','ፓስታ በስጎ','ፓስታ በአትክልት'],
-  meat: ['ቅቅል','ቀይ ወጥ','ጥብስ ፍርፍር','ቋንጣ ፍርፍር','ክትፎ ፍርፍር','ድርቆሽ በቋንጣ','ፋታ በስጋ','እንቁላል በስጋ','ቦዘና','ጎመም በስጋ','የበግ ዱለት','የበሬ ዱለት','ምስር በስጋ','ፓስታ በስጋ'],
+type MenuItem = {
+  name: string
+  price?: string
+  beuUrl: string
+  image: string
 }
+
+type DeliveryCheckState =
+  | { status: 'idle' }
+  | { status: 'checking' }
+  | { status: 'within'; distanceKm: number }
+  | { status: 'outside'; distanceKm: number }
+  | { status: 'denied' }
+  | { status: 'unsupported' }
+
+const DEFAULT_BEU_URL = 'https://share.beudelivery.com/Dlej9703oHKmM0NrKR6J'
+const GUCHEL_COORDS = { lat: 9.0107221, lng: 38.8529788 }
+const DELIVERY_RADIUS_KM = 2
+const REVIEW_TOKENS_STORAGE_KEY = 'guchel_review_tokens'
+
+const fastingImages = ['/Fast 4.png', '/Fast 2.png', '/Fast 3.png', '/Fast 1.png']
+const meatImages = ['/Fisk 3.png', '/Fisk 1.png', '/Fisk 2.png', '/Fisk 4.png']
+
+const meatMenu: MenuItem[] = [
+  { name: 'ጥብስ ፍርፍር እና ዱለት', price: '817 ብር', beuUrl: 'https://share.beudelivery.com/2vejAEBU2JlsM9eR0Rxq', image: meatImages[0] },
+  { name: 'አፋኝ', price: '450 ብር', beuUrl: 'https://share.beudelivery.com/OL6Mby6UR23UmxMd4y2Y', image: meatImages[1] },
+  { name: 'ጥብስ', price: '500 ብር', beuUrl: 'https://share.beudelivery.com/195x0JMUXLNUMaGLAVgv', image: meatImages[2] },
+  { name: 'ቀይ ሥጋ ወጥ', price: '450 ብር', beuUrl: 'https://share.beudelivery.com/Z8m1AQvUBevT7rKp0MLN', image: meatImages[3] },
+  { name: 'ምንቸት', price: '410 ብር', beuUrl: 'https://share.beudelivery.com/Pa8r4NDUEpgINvO80vKJ', image: meatImages[0] },
+  { name: 'ዱለት', price: '450 ብር', beuUrl: 'https://share.beudelivery.com/MVD1b5OUXDLU58RVAnvz', image: meatImages[1] },
+  { name: 'ቋንጣ ፍርፍር', price: '500 ብር', beuUrl: 'https://share.beudelivery.com/xq674WBUM36s8mVgbOeX', image: meatImages[2] },
+  { name: 'እንቁላል በሥጋ', price: '410 ብር', beuUrl: 'https://share.beudelivery.com/EmBRALzUdXDiLPpqbq1D', image: meatImages[3] },
+  { name: 'ወላንዶ', price: '450 ብር', beuUrl: 'https://share.beudelivery.com/VY1W0KvUoezIBoEkABXN', image: meatImages[0] },
+  { name: 'ጨጨብሳ', price: '280 ብር', beuUrl: 'https://share.beudelivery.com/pk3n47rUJ37u3wEwbWw9', image: meatImages[1] },
+  { name: 'ጥብስ ፍርፍር', price: '450 ብር', beuUrl: 'https://share.beudelivery.com/5Ldn0VVUewDsNY6Y0myN', image: meatImages[2] },
+  { name: 'ጥብስ፣ ዱለት እና እንቁላል በሥጋ', price: '1100 ብር', beuUrl: 'https://share.beudelivery.com/M6ED0Y1Ue7OsYVEo025Z', image: meatImages[3] },
+  { name: 'እንቁላል ፍርፍር', price: '360 ብር', beuUrl: 'https://share.beudelivery.com/3xr90RxUgZdUJ1BB4epy', image: meatImages[0] },
+]
+
+const fastingMenu: MenuItem[] = [
+  { name: 'ሶያ ጥብስ', price: '350 ብር', beuUrl: 'https://share.beudelivery.com/RqMgblVUGkof1gvlA1x5', image: fastingImages[0] },
+  { name: 'የጾም ኮምቦ', price: '460 ብር', beuUrl: 'https://share.beudelivery.com/nqeM4MpUNePcKDWKbrQd', image: fastingImages[1] },
+  { name: 'ፍርፍር', price: '240 ብር', beuUrl: 'https://share.beudelivery.com/9Peq03YUKmMIgVg54Elx', image: fastingImages[2] },
+  { name: 'ድርቆሽ ፍርፍር', price: '340 ብር', beuUrl: 'https://share.beudelivery.com/pk3n47rUJ37u3X3GbWw9', image: fastingImages[3] },
+  { name: 'ስፔሻል ፉል', price: '360 ብር', beuUrl: 'https://share.beudelivery.com/195x0JMUXLNUMkj2AVgv', image: fastingImages[0] },
+  { name: 'ፓስታ በሶስ', price: '320 ብር', beuUrl: 'https://share.beudelivery.com/1avR0P3U3mysXV3zABne', image: fastingImages[1] },
+  { name: 'በያይነት', price: '500 ብር', beuUrl: DEFAULT_BEU_URL, image: fastingImages[2] },
+  { name: 'ሽሮ በሰላጣ', price: '550 ብር', beuUrl: 'https://share.beudelivery.com/naGNbokUyK6IZOYebXyD', image: fastingImages[3] },
+  { name: 'ድንች ወጥ', price: '270 ብር', beuUrl: DEFAULT_BEU_URL, image: fastingImages[0] },
+  { name: 'ምስር ወጥ', price: '360 ብር', beuUrl: DEFAULT_BEU_URL, image: fastingImages[1] },
+  { name: 'ተጋቢኖ', price: '320 ብር', beuUrl: 'https://share.beudelivery.com/qoZY4znUn7ZfwaVE4PjB', image: fastingImages[2] },
+  { name: 'ሩዝ በአትክልት', price: '320 ብር', beuUrl: 'https://share.beudelivery.com/195x0JMUXLNUM2MZAVgv', image: fastingImages[3] },
+  { name: 'ቲማቲም ለብለብ', price: '270 ብር', beuUrl: 'https://share.beudelivery.com/BlWj0XoUQvYsgzayAnVa', image: fastingImages[0] },
+  { name: 'ፓስታ በአትክልት', price: '320 ብር', beuUrl: 'https://share.beudelivery.com/wrK5AvVUwV9i63m6AOYd', image: fastingImages[1] },
+  { name: 'ሱፍ ፍትፍት', price: '380 ብር', beuUrl: 'https://share.beudelivery.com/aqoVbG9UGJ7f5XjgAJ7D', image: fastingImages[2] },
+]
 
 /* Warm, popping restaurant palettes — dominant rich brown with amber, honey & terracotta (no green wash) */
 const gradientPalettes: number[][][] = [
@@ -23,21 +76,16 @@ const gradientPalettes: number[][][] = [
 const blendGradientColor = (from: number[], to: number[], amount: number) =>
   `rgb(${from.map((channel, index) => Math.round(channel + (to[index] - channel) * amount)).join(' ')})`
 
-const foodImages = [
-  '/Fast 4.png',
-  '/Fast 2.png',
-  '/Fast 3.png',
-  '/Fast 1.png',
-  '/Fisk 3.png',
-  '/Fisk 1.png',
-  '/Fisk 2.png',
-  '/Fisk 4.png',
-]
-const juices = ['ሱፍ ጁስ','ተልባ ጁስ','አቮካዶ ጁስ']
-const hafHaf = ['ሽሮ','ፍርፍር','ቲማቲም ለብለብ','ፓስታ በአትክልት','ሱፍ','አልጫ','ተልባ','ድርቆሽ','ሱፍ','ምስር','ፓስታ በስጎ']
-
-const getDishImage = (dish: string) =>
-  foodImages[menu.meat.concat(menu.fasting).indexOf(dish) % foodImages.length] || foodImages[0]
+function getDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180
+  const R = 6371
+  const dLat = toRad(lat2 - lat1)
+  const dLon = toRad(lon2 - lon1)
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2)
+  return R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)))
+}
 
 const floatingIcons = [
   { type: 'bowl', top: '2%', left: '5%', size: 32, duration: 16, delay: -2 },
@@ -180,20 +228,31 @@ function PhoneIcon() {
 }
 
 export default function Page() {
-  const [selected, setSelected] = useState<string | null>(null)
+  const [selected, setSelected] = useState<MenuItem | null>(null)
   const [hoveredDish, setHoveredDish] = useState<{ src: string; x: number; y: number } | null>(null)
+  const [activeMenuTab, setActiveMenuTab] = useState<'meat' | 'fasting'>('meat')
+  const [tabDirection, setTabDirection] = useState<'initial' | 'from-right' | 'from-left'>('initial')
+  const [deliveryCheck, setDeliveryCheck] = useState<DeliveryCheckState>({ status: 'idle' })
   const [mobileNav, setMobileNav] = useState(false)
   const [logoDocked, setLogoDocked] = useState(false)
   const [heroLogoVisible, setHeroLogoVisible] = useState(false)
   const [videoEnded, setVideoEnded] = useState(false)
   const [isDraggingThumb, setIsDraggingThumb] = useState(false)
-  const [isMobileVideo, setIsMobileVideo] = useState(false)
+  const [isMobileVideo, setIsMobileVideo] = useState<boolean | null>(null)
+  const [heroVideoSrc, setHeroVideoSrc] = useState<string | null>(null)
 
   const [reviews, setReviews] = useState<ReviewItem[]>([])
   const [reviewerName, setReviewerName] = useState('')
   const [reviewText, setReviewText] = useState('')
   const [submittingReview, setSubmittingReview] = useState(false)
   const [reviewStatus, setReviewStatus] = useState<string | null>(null)
+
+  const [ownedReviewTokens, setOwnedReviewTokens] = useState<Record<string, string>>({})
+  const [editingReviewId, setEditingReviewId] = useState<string | null>(null)
+  const [editName, setEditName] = useState('')
+  const [editText, setEditText] = useState('')
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
+  const [busyReviewId, setBusyReviewId] = useState<string | null>(null)
 
   const logoRef = useRef<HTMLImageElement | null>(null)
   const frameLeftRef = useRef<HTMLDivElement | null>(null)
@@ -203,6 +262,91 @@ export default function Page() {
   const heroWasOutRef = useRef(false)
   const dragStateRef = useRef<{ startY: number; startScrollY: number; maxThumbY: number; scrollableDistance: number } | null>(null)
 
+  const saveTokensToStorage = useCallback((nextTokens: Record<string, string>) => {
+    setOwnedReviewTokens(nextTokens)
+    try {
+      window.localStorage.setItem(REVIEW_TOKENS_STORAGE_KEY, JSON.stringify(nextTokens))
+    } catch {
+      // Ignore storage quota or private mode errors
+    }
+  }, [])
+
+  const checkDeliveryRadius = useCallback((force = false) => {
+    setDeliveryCheck((prev) => {
+      if (!force && (prev.status === 'within' || prev.status === 'outside' || prev.status === 'checking')) {
+        return prev
+      }
+      if (typeof window === 'undefined' || !('geolocation' in navigator)) {
+        return { status: 'unsupported' }
+      }
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          const distanceKm = getDistanceKm(
+            position.coords.latitude,
+            position.coords.longitude,
+            GUCHEL_COORDS.lat,
+            GUCHEL_COORDS.lng
+          )
+          if (distanceKm <= DELIVERY_RADIUS_KM) {
+            setDeliveryCheck({ status: 'within', distanceKm })
+          } else {
+            setDeliveryCheck({ status: 'outside', distanceKm })
+          }
+        },
+        () => {
+          setDeliveryCheck({ status: 'denied' })
+        },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+      )
+      return { status: 'checking' }
+    })
+  }, [])
+
+  const handleSelectDish = (item: MenuItem) => {
+    setHoveredDish(null)
+    setSelected(item)
+    checkDeliveryRadius(false)
+  }
+
+  const handleSwitchMenuTab = (nextTab: 'meat' | 'fasting') => {
+    if (nextTab === activeMenuTab) return
+    setHoveredDish(null)
+    setTabDirection(nextTab === 'fasting' ? 'from-right' : 'from-left')
+    setActiveMenuTab(nextTab)
+  }
+
+  const syncVisibleNodes = useCallback(() => {
+    const viewportHeight = window.innerHeight
+    const enterBottom = viewportHeight * 0.94
+
+    document.querySelectorAll<HTMLElement>('[data-reveal]').forEach((node) => {
+      const rect = node.getBoundingClientRect()
+      if (rect.bottom < -12 || rect.top > viewportHeight + 12) {
+        node.classList.remove('is-visible')
+      } else if (rect.top <= enterBottom && rect.bottom >= 12) {
+        node.classList.add('is-visible')
+      }
+    })
+
+    document.querySelectorAll<HTMLElement>('[data-ratchet]').forEach((node) => {
+      const rect = node.getBoundingClientRect()
+      if (rect.bottom < -8 || rect.top > viewportHeight + 8) {
+        node.classList.remove('is-ratcheted')
+      } else if (rect.top <= enterBottom && rect.bottom >= 8) {
+        node.classList.add('is-ratcheted')
+      }
+    })
+
+    document.querySelectorAll<HTMLElement>('[data-intro-spin]').forEach((node) => {
+      const rect = node.getBoundingClientRect()
+      if (rect.bottom < -12 || rect.top > viewportHeight + 12) {
+        node.classList.remove('is-spun')
+      } else if (rect.top <= viewportHeight * 0.85 && rect.bottom >= 20) {
+        node.classList.add('is-spun')
+      }
+    })
+  }, [])
+
   useEffect(() => {
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('/sw.js').catch(() => {})
@@ -210,6 +354,18 @@ export default function Page() {
   }, [])
 
   useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(REVIEW_TOKENS_STORAGE_KEY)
+      if (raw) {
+        const parsed = JSON.parse(raw)
+        if (parsed && typeof parsed === 'object') {
+          setOwnedReviewTokens(parsed as Record<string, string>)
+        }
+      }
+    } catch {
+      // Ignore malformed storage
+    }
+
     fetch('/api/reviews', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : { reviews: [] }))
       .then((data) => {
@@ -218,6 +374,7 @@ export default function Page() {
       .catch(() => {})
   }, [])
 
+  /* Detect desktop vs mobile video cleanly before loading */
   useEffect(() => {
     const mediaQuery = window.matchMedia('(max-width: 800px)')
     const syncVideoSource = () => setIsMobileVideo(mediaQuery.matches)
@@ -226,40 +383,113 @@ export default function Page() {
     return () => mediaQuery.removeEventListener('change', syncVideoSource)
   }, [])
 
+  /* Auto-detect video file changes (Content-Length + ETag + Last-Modified) and bust cache automatically */
+  useEffect(() => {
+    if (isMobileVideo === null) return
+    let cancelled = false
+    const basePath = isMobileVideo ? '/Intmob.mp4' : '/Int.mp4'
+    const storageKey = `guchel_video_fp_${basePath}`
+
+    let storedFp: string | null = null
+    try {
+      storedFp = window.localStorage.getItem(storageKey)
+    } catch {
+      storedFp = null
+    }
+
+    if (storedFp) {
+      setHeroVideoSrc(`${basePath}?v=${storedFp}`)
+    }
+
+    fetch(basePath, { method: 'HEAD', cache: 'no-store' })
+      .then((res) => {
+        if (!res.ok || cancelled) return
+        const size = res.headers.get('content-length') || ''
+        const etag = res.headers.get('etag') || ''
+        const modified = res.headers.get('last-modified') || ''
+        const rawFp = [size, etag, modified].filter(Boolean).join('-')
+        const cleanFp = rawFp.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48)
+
+        if (!cleanFp) {
+          if (!storedFp) setHeroVideoSrc(basePath)
+          return
+        }
+
+        if (cleanFp !== storedFp) {
+          try {
+            window.localStorage.setItem(storageKey, cleanFp)
+          } catch {
+            // Ignore private-mode storage errors
+          }
+          setVideoEnded(false)
+          setHeroVideoSrc(`${basePath}?v=${cleanFp}`)
+        }
+      })
+      .catch(() => {
+        if (!cancelled && !storedFp) {
+          setHeroVideoSrc(basePath)
+        }
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [isMobileVideo])
+
+  /* Enforce muted/playsInline for Chrome autoplay compliance + silent unlock on first interaction if blocked */
+  useEffect(() => {
+    const video = heroVideoRef.current
+    if (!video || !heroVideoSrc) return
+
+    let unlocked = false
+    const attemptPlay = () => {
+      video.defaultMuted = true
+      video.muted = true
+      video.playsInline = true
+      video.setAttribute('muted', '')
+      video.setAttribute('playsinline', '')
+      return video.play()
+    }
+
+    const onFirstInteraction = () => {
+      if (unlocked) return
+      unlocked = true
+      attemptPlay().catch(() => {})
+      window.removeEventListener('pointerdown', onFirstInteraction)
+      window.removeEventListener('touchstart', onFirstInteraction)
+      window.removeEventListener('keydown', onFirstInteraction)
+    }
+
+    attemptPlay().catch(() => {
+      window.addEventListener('pointerdown', onFirstInteraction, { passive: true })
+      window.addEventListener('touchstart', onFirstInteraction, { passive: true })
+      window.addEventListener('keydown', onFirstInteraction, { passive: true })
+    })
+
+    return () => {
+      window.removeEventListener('pointerdown', onFirstInteraction)
+      window.removeEventListener('touchstart', onFirstInteraction)
+      window.removeEventListener('keydown', onFirstInteraction)
+    }
+  }, [heroVideoSrc])
+
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => {
+      syncVisibleNodes()
+    })
+    const timer = window.setTimeout(syncVisibleNodes, 120)
+    return () => {
+      cancelAnimationFrame(raf)
+      window.clearTimeout(timer)
+    }
+  }, [activeMenuTab, syncVisibleNodes])
+
   useEffect(() => {
     let frame = 0
     let previousDocked = window.scrollY > 0
 
     const updateVisibility = () => {
-      const viewportHeight = window.innerHeight
-      const enterBottom = viewportHeight * 0.94
-
-      document.querySelectorAll<HTMLElement>('[data-reveal]').forEach((node) => {
-        const rect = node.getBoundingClientRect()
-        if (rect.bottom < -12 || rect.top > viewportHeight + 12) {
-          node.classList.remove('is-visible')
-        } else if (rect.top <= enterBottom && rect.bottom >= 12) {
-          node.classList.add('is-visible')
-        }
-      })
-
-      document.querySelectorAll<HTMLElement>('[data-ratchet]').forEach((node) => {
-        const rect = node.getBoundingClientRect()
-        if (rect.bottom < -8 || rect.top > viewportHeight + 8) {
-          node.classList.remove('is-ratcheted')
-        } else if (rect.top <= enterBottom && rect.bottom >= 8) {
-          node.classList.add('is-ratcheted')
-        }
-      })
-
-      document.querySelectorAll<HTMLElement>('[data-intro-spin]').forEach((node) => {
-        const rect = node.getBoundingClientRect()
-        if (rect.bottom < -12 || rect.top > viewportHeight + 12) {
-          node.classList.remove('is-spun')
-        } else if (rect.top <= viewportHeight * 0.85 && rect.bottom >= 20) {
-          node.classList.add('is-spun')
-        }
-      })
+      syncVisibleNodes()
 
       if (heroSectionRef.current && heroVideoRef.current) {
         const heroRect = heroSectionRef.current.getBoundingClientRect()
@@ -273,6 +503,7 @@ export default function Page() {
           }
         } else if (heroWasOutRef.current && heroRect.bottom > 40) {
           heroWasOutRef.current = false
+          heroVideoRef.current.muted = true
           heroVideoRef.current.currentTime = 0
           setVideoEnded(false)
           heroVideoRef.current.play().catch(() => {})
@@ -337,7 +568,7 @@ export default function Page() {
       window.removeEventListener('scroll', updatePageMotion)
       window.removeEventListener('resize', updatePageMotion)
     }
-  }, [])
+  }, [syncVisibleNodes])
 
   const handleReviewSubmit = async (event: React.FormEvent) => {
     event.preventDefault()
@@ -353,6 +584,12 @@ export default function Page() {
       const data = await res.json().catch(() => null)
       if (res.ok && data) {
         if (Array.isArray(data.reviews)) setReviews(data.reviews)
+        if (data.created?.id && data.created?.token) {
+          saveTokensToStorage({
+            ...ownedReviewTokens,
+            [data.created.id]: data.created.token,
+          })
+        }
         setReviewerName('')
         setReviewText('')
         setReviewStatus('አስተያየትዎ ተልኳል — እናመሰግናለን!')
@@ -366,7 +603,78 @@ export default function Page() {
     }
   }
 
-  const updateHoverPosition = (dish: string, clientX: number, clientY: number) => {
+  const startEditingReview = (item: ReviewItem) => {
+    setConfirmDeleteId(null)
+    setEditingReviewId(item.id)
+    setEditName(item.name)
+    setEditText(item.review)
+    setReviewStatus(null)
+  }
+
+  const cancelEditingReview = () => {
+    setEditingReviewId(null)
+    setEditName('')
+    setEditText('')
+  }
+
+  const handleSaveEdit = async (event: React.FormEvent, id: string) => {
+    event.preventDefault()
+    const token = ownedReviewTokens[id]
+    if (!token || !editName.trim() || !editText.trim() || busyReviewId) return
+    setBusyReviewId(id)
+    setReviewStatus(null)
+    try {
+      const res = await fetch('/api/reviews', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, token, name: editName, review: editText }),
+      })
+      const data = await res.json().catch(() => null)
+      if (res.ok && data) {
+        if (Array.isArray(data.reviews)) setReviews(data.reviews)
+        cancelEditingReview()
+        setReviewStatus('አስተያየትዎ ተስተካክሏል!')
+      } else {
+        setReviewStatus(data?.error || `አስተያየቱን ማስተካከል አልተቻለም (${res.status})።`)
+      }
+    } catch {
+      setReviewStatus('አስተያየቱን ማስተካከል አልተቻለም። እባክዎ እንደገና ይሞክሩ።')
+    } finally {
+      setBusyReviewId(null)
+    }
+  }
+
+  const handleDeleteReview = async (id: string) => {
+    const token = ownedReviewTokens[id]
+    if (!token || busyReviewId) return
+    setBusyReviewId(id)
+    setReviewStatus(null)
+    try {
+      const res = await fetch('/api/reviews', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, token }),
+      })
+      const data = await res.json().catch(() => null)
+      if (res.ok && data) {
+        if (Array.isArray(data.reviews)) setReviews(data.reviews)
+        const nextTokens = { ...ownedReviewTokens }
+        delete nextTokens[id]
+        saveTokensToStorage(nextTokens)
+        setConfirmDeleteId(null)
+        if (editingReviewId === id) cancelEditingReview()
+        setReviewStatus('አስተያየትዎ ተሰርዟል።')
+      } else {
+        setReviewStatus(data?.error || `አስተያየቱን መሰረዝ አልተቻለም (${res.status})።`)
+      }
+    } catch {
+      setReviewStatus('አስተያየቱን መሰረዝ አልተቻለም። እባክዎ እንደገና ይሞክሩ።')
+    } finally {
+      setBusyReviewId(null)
+    }
+  }
+
+  const updateHoverPosition = (imageSrc: string, clientX: number, clientY: number) => {
     const previewWidth = 220
     const previewHeight = 220
     const offset = 22
@@ -377,7 +685,7 @@ export default function Page() {
       Math.max(20, clientY - previewHeight / 2),
       window.innerHeight - previewHeight - 20
     )
-    setHoveredDish({ src: getDishImage(dish), x, y })
+    setHoveredDish({ src: imageSrc, x, y })
   }
 
   const handleThumbPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -426,22 +734,32 @@ export default function Page() {
     window.scrollTo({ top: ratio * scrollableDistance, behavior: 'smooth' })
   }
 
-  const renderItems = (items: string[], offset = 0) => items.map((item, index) => (
+  const renderItems = (items: MenuItem[], offset = 0) => items.map((item, index) => (
     <button
-      className="dish-row"
+      className={`dish-row${item.price ? ' has-price' : ''}`}
       data-ratchet
-      key={`${item}-${index}`}
-      onClick={() => { setHoveredDish(null); setSelected(item) }}
-      onMouseEnter={(event) => updateHoverPosition(item, event.clientX, event.clientY)}
-      onMouseMove={(event) => updateHoverPosition(item, event.clientX, event.clientY)}
+      key={`${item.name}-${index}`}
+      onClick={() => handleSelectDish(item)}
+      onMouseEnter={(event) => updateHoverPosition(item.image, event.clientX, event.clientY)}
+      onMouseMove={(event) => updateHoverPosition(item.image, event.clientX, event.clientY)}
       onMouseLeave={() => setHoveredDish(null)}
     >
-      <img className="dish-row-thumb" src={getDishImage(item)} alt="" loading="lazy" aria-hidden="true" />
-      <span>{item}</span><i aria-hidden="true"/><span className="dish-arrow">↗</span>
-      <span className="sr-only">የ{item} ምግብን ለማዘዝ ይምረጡ</span>
+      <img className="dish-row-thumb" src={item.image} alt="" loading="lazy" aria-hidden="true" />
+      <span className="dish-name">{item.name}</span>
+      <i aria-hidden="true"/>
+      {item.price && <span className="dish-price">{item.price}</span>}
+      <span className="dish-arrow">↗</span>
+      <span className="sr-only">የ{item.name} ምግብን ለማዘዝ ይምረጡ</span>
       <span className="dish-index">{String(index + offset + 1).padStart(2, '0')}</span>
     </button>
   ))
+
+  const tabAnimationClass =
+    tabDirection === 'from-right'
+      ? ' tab-slide-from-right'
+      : tabDirection === 'from-left'
+        ? ' tab-slide-from-left'
+        : ''
 
   return <main>
     <div className="ambient-backdrop" aria-hidden="true"/>
@@ -477,33 +795,96 @@ export default function Page() {
         onPointerCancel={handleThumbPointerUp}
       />
     </div>
-    <header className={`site-header${logoDocked ? ' is-scrolled' : ''}`}><div className="header-brand-space" aria-hidden="true"/><button className="menu-toggle" aria-label={mobileNav ? 'ዝጋ' : 'ማስፈንጠሪያዎች'} aria-expanded={mobileNav && logoDocked} aria-controls="site-navigation" onClick={() => setMobileNav(!mobileNav)}>{mobileNav ? 'ዝጋ' : 'ማስፈንጠሪያዎች'}</button><nav id="site-navigation" className={mobileNav && logoDocked ? 'nav-open' : ''}><a href="#story" onClick={() => setMobileNav(false)}>ስለ እኛ</a><a href="#reviews" onClick={() => setMobileNav(false)}>አስተያየቶች</a><a href="#contact" onClick={() => setMobileNav(false)}>አድራሻ</a><a className="nav-order" href="https://share.beudelivery.com/Dlej9703oHKmM0NrKR6J" target="_blank" rel="noreferrer">ይዘዙ ↗</a></nav></header>
+    <header className={`site-header${logoDocked ? ' is-scrolled' : ''}`}><div className="header-brand-space" aria-hidden="true"/><button className="menu-toggle" aria-label={mobileNav ? 'ዝጋ' : 'ማስፈንጠሪያዎች'} aria-expanded={mobileNav && logoDocked} aria-controls="site-navigation" onClick={() => setMobileNav(!mobileNav)}>{mobileNav ? 'ዝጋ' : 'ማስፈንጠሪያዎች'}</button><nav id="site-navigation" className={mobileNav && logoDocked ? 'nav-open' : ''}><a href="#story" onClick={() => setMobileNav(false)}>ስለ እኛ</a><a href="#reviews" onClick={() => setMobileNav(false)}>አስተያየቶች</a><a href="#contact" onClick={() => setMobileNav(false)}>አድራሻ</a><a className="nav-order" href={DEFAULT_BEU_URL} target="_blank" rel="noreferrer">ይዘዙ ↗</a></nav></header>
     <img ref={logoRef} className={`hero-logo${logoDocked ? ' logo-docked' : ''}`} src="/Mlog.png" alt="ጉቸል ማዕድ" onAnimationEnd={() => setHeroLogoVisible(true)}/>
 
     <section ref={heroSectionRef} className="hero" id="home" aria-label="ጉቸል ማዕድ እንኳን ደህና መጡ">
-      <video
-        key={isMobileVideo ? 'mobile-video' : 'desktop-video'}
-        ref={heroVideoRef}
-        className={`hero-video${heroLogoVisible ? ' video-dimmed' : ''}${videoEnded ? ' video-ended' : ''}`}
-        autoPlay
-        muted
-        playsInline
-        preload="auto"
-        onCanPlay={(event) => event.currentTarget.classList.add('video-ready')}
-        onEnded={() => setVideoEnded(true)}
-      >
-        <source src={isMobileVideo ? '/Intmob.mp4' : '/Int.mp4'} type="video/mp4"/>
-      </video>
+      {heroVideoSrc && (
+        <video
+          key={heroVideoSrc}
+          ref={heroVideoRef}
+          className={`hero-video${heroLogoVisible ? ' video-dimmed' : ''}${videoEnded ? ' video-ended' : ''}`}
+          src={heroVideoSrc}
+          autoPlay
+          muted
+          playsInline
+          preload="auto"
+          disableRemotePlayback
+          onCanPlay={(event) => event.currentTarget.classList.add('video-ready')}
+          onEnded={() => setVideoEnded(true)}
+        />
+      )}
       <div className={`hero-shade${heroLogoVisible || videoEnded ? ' is-dimmed' : ''}`}/><span className="eyebrow hero-eyebrow">ምግብ፣ ባህል፣ ቤት</span><div className="hero-copy"><p>በትጋት የተሰራ፣ በፍቅር የቀረበ</p><div className="hero-quicklinks"><a className="hero-review-btn" href="#reviews">አስተያየት ይስጡ</a></div></div>
       <div className="hero-meta"><span>ADDIS ABABA · ETHIOPIA</span><span>01 — 03</span></div>
     </section>
 
     <section className="menu-section" id="menu">
-      <div className="section-intro"><div className="section-intro-copy reveal" data-reveal><h1>የቤት ጣዕም</h1><p className="section-intro-tagline">Made With Mom!</p></div><div className="section-intro-art" data-intro-spin><img src={foodImages[0]} alt="የቤት ልዩ የፆም ምግብ" loading="eager" decoding="async"/></div></div>
-      <div className="menu-category meat-category"><div className="category-heading reveal" data-reveal><span className="category-number">01 / 02</span><div><span className="eyebrow dark-eyebrow">የባህል ማዕድ</span><h2>የፍስክ</h2></div><p>የተመረጡ የስጋ ምግቦች</p></div><div className="menu-layout"><div className="food-stack" aria-label="የፍስክ ምግቦች ፎቶዎች">{foodImages.slice(4).map((src, i) => <div className={`food-tile tile-${i + 1} reveal`} data-reveal key={src + i}><img src={src} alt={`የፍስክ ምግብ ${i + 1}`} loading="lazy"/><span>ጉቸል ማዕድ · {String(i + 1).padStart(2, '0')}</span></div>)}</div><div className="menu-list">{renderItems(menu.meat, 0)}</div></div></div>
-      <div className="menu-category fasting-category"><div className="category-heading reveal" data-reveal><span className="category-number">02 / 02</span><div><span className="eyebrow dark-eyebrow">በእፅዋት የተሞላ</span><h2>የፆም</h2></div><p>ቀለምና ጣዕም በአንድ ማዕድ</p></div><div className="menu-layout"><div className="food-stack fasting-stack" aria-label="የፆም ምግቦች ፎቶዎች">{foodImages.slice(0, 4).map((src, i) => <div className={`food-tile tile-${i + 1} reveal`} data-reveal key={src + i}><img src={src} alt={`የፆም ምግብ ${i + 1}`} loading="lazy"/><span>ጉቸል ማዕድ · {String(i + 5).padStart(2, '0')}</span></div>)}</div><div className="menu-list">{renderItems(menu.fasting, 14)}</div></div></div>
-      <div className="specials reveal" data-reveal><div className="special-title"><span className="eyebrow dark-eyebrow">ለመጋራት የተዘጋጀ</span><h3>የቤት ልዩ ምርጫ</h3><p>ለሁለትም ሆነ ለመላው ቤተሰብ።</p></div><div className="special-column"><h4>ጁስ <span>FRESH JUICE</span></h4>{renderItems(juices, 0)}</div><div className="special-column"><h4>ሃፍ ሃፍ <span>በምርጫ</span></h4>{renderItems(hafHaf, 3)}</div></div>
-      <div className="menu-cta"><span>የሚወዱትን ይምረጡ</span><a href="https://share.beudelivery.com/Dlej9703oHKmM0NrKR6J" target="_blank" rel="noreferrer">BEU Delivery ↗</a></div>
+      <div className="section-intro"><div className="section-intro-copy reveal" data-reveal><h1>የቤት ጣዕም</h1><p className="section-intro-tagline">Made With Mom!</p></div><div className="section-intro-art" data-intro-spin><img src={fastingImages[0]} alt="የቤት ልዩ የጾም ምግብ" loading="eager" decoding="async"/></div></div>
+
+      <div className="menu-tabs-bar" role="tablist" aria-label="የምግብ ምድቦች">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeMenuTab === 'meat'}
+          className={`menu-tab-btn${activeMenuTab === 'meat' ? ' is-active' : ''}`}
+          onClick={() => handleSwitchMenuTab('meat')}
+        >
+          <span>የፍስክ</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeMenuTab === 'fasting'}
+          className={`menu-tab-btn${activeMenuTab === 'fasting' ? ' is-active' : ''}`}
+          onClick={() => handleSwitchMenuTab('fasting')}
+        >
+          <span>የጾም</span>
+        </button>
+      </div>
+
+      <div className="menu-tab-stage">
+        {activeMenuTab === 'meat' ? (
+          <div key="tab-meat" className={`menu-category meat-category${tabAnimationClass}`} role="tabpanel">
+            <div className="category-heading reveal" data-reveal>
+              <span className="category-number">01 / 02</span>
+              <div><span className="eyebrow dark-eyebrow">የባህል ማዕድ</span><h2>የፍስክ</h2></div>
+              <p>የተመረጡ የስጋ ምግቦች</p>
+            </div>
+            <div className="menu-layout">
+              <div className="food-stack" aria-label="የፍስክ ምግቦች ፎቶዎች">
+                {meatImages.map((src, i) => (
+                  <div className={`food-tile tile-${i + 1} reveal`} data-reveal key={src + i}>
+                    <img src={src} alt={`የፍስክ ምግብ ${i + 1}`} loading="lazy"/>
+                    <span>ጉቸል ማዕድ · {String(i + 1).padStart(2, '0')}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="menu-list">{renderItems(meatMenu, 0)}</div>
+            </div>
+          </div>
+        ) : (
+          <div key="tab-fasting" className={`menu-category fasting-category${tabAnimationClass}`} role="tabpanel">
+            <div className="category-heading reveal" data-reveal>
+              <span className="category-number">02 / 02</span>
+              <div><span className="eyebrow dark-eyebrow">በእፅዋት የተሞላ</span><h2>የጾም</h2></div>
+              <p>ቀለምና ጣዕም በአንድ ማዕድ</p>
+            </div>
+            <div className="menu-layout">
+              <div className="food-stack fasting-stack" aria-label="የጾም ምግቦች ፎቶዎች">
+                {fastingImages.map((src, i) => (
+                  <div className={`food-tile tile-${i + 1} reveal`} data-reveal key={src + i}>
+                    <img src={src} alt={`የጾም ምግብ ${i + 1}`} loading="lazy"/>
+                    <span>ጉቸል ማዕድ · {String(i + 5).padStart(2, '0')}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="menu-list">{renderItems(fastingMenu, 0)}</div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="menu-cta"><span>የሚወዱትን ይምረጡ</span><a href={DEFAULT_BEU_URL} target="_blank" rel="noreferrer">BEU Delivery ↗</a></div>
     </section>
 
     <section className="story-section" id="story"><div className="story-image reveal" data-reveal><img src="/Fisk 2.png" alt="በጋራ የሚቀርብ የኢትዮጵያ ምግብ" loading="lazy"/><span>ከእኛ ጓዳ ወደ እርስዎ ማዕድ</span></div><div className="story-copy reveal" data-reveal><span className="eyebrow">የጉቸል ታሪክ</span><h2>ታታሪ እጆች።<br/><em>ሙሉ ልብ።</em></h2><p>በባህላችን «ጉቸል» ማለት ታታሪ፣ ብርቱ እና ለሥራው የማይታክት ማለት ነው። ይህ ስም የተወለደው ሌሊቱን ሙሉ ሳይሰለቹ፣ ቀኑን ሙሉ ሳይደክሙ፣ ለቤተሰብና ለእንግዳ ምርጡን ለማቅረብ ከሚተጉ እናቶችና አባቶች መንፈስ ነው። እውነተኛ የኢትዮጵያ ምግብ ትዕግሥትን፣ ብርታትን እና ሙሉ ልብን ይጠይቃል።</p><p>በጉቸል ማዕድ ጓዳ ውስጥ እያንዳንዱ ምግብ የትጋት ውጤት ነው። ቅመማ ቅመሙ በጥንቃቄ ይዘጋጃል፤ ሽንኩርቱ እስኪበስልና ጣዕሙን እስኪሰጥ ድረስ በእርጋታ ይቁላላል። እንጀራችንም ሆነ ወጣችን «እንግዳዬ ምርጡን ይብላ» በሚል የጉቸልነት መንፈስ ይሰናዳል።</p><p>ከመጀመሪያው ሰላምታ እስከ መጨረሻው የቡና ሥነ-ሥርዓት ድረስ፣ እያንዳንዱ እንግዳ ክብርና ፍቅር እንዲሰማው ሳንታክት እንተጋለን።</p><strong>ጉቸል ማዕድ — በትጋት የተሰራ፣ በፍቅር የቀረበ!</strong></div></section>
@@ -547,15 +928,105 @@ export default function Page() {
           {reviews.length === 0 ? (
             <p className="reviews-empty">የመጀመሪያውን አስተያየት ይጻፉ — ሃሳብዎን መስማት እንወዳለን!</p>
           ) : (
-            reviews.map((item) => (
-              <article className="review-card" key={item.index}>
-                <p className="review-body">“{item.review}”</p>
-                <div className="review-meta">
-                  <strong>{item.name}</strong>
-                  <span>#{String(item.index).padStart(2, '0')}</span>
-                </div>
-              </article>
-            ))
+            reviews.map((item) => {
+              const isOwner = Boolean(ownedReviewTokens[item.id])
+              const isEditing = editingReviewId === item.id
+              const isConfirmingDelete = confirmDeleteId === item.id
+              const isBusy = busyReviewId === item.id
+
+              return (
+                <article className="review-card" key={item.id}>
+                  {isEditing ? (
+                    <form className="review-edit-form" onSubmit={(e) => handleSaveEdit(e, item.id)}>
+                      <input
+                        type="text"
+                        value={editName}
+                        onChange={(e) => setEditName(e.target.value)}
+                        placeholder="ስምዎ..."
+                        required
+                        maxLength={60}
+                        disabled={isBusy}
+                      />
+                      <textarea
+                        rows={3}
+                        value={editText}
+                        onChange={(e) => setEditText(e.target.value)}
+                        placeholder="አስተያየትዎ..."
+                        required
+                        maxLength={500}
+                        disabled={isBusy}
+                      />
+                      <div className="review-edit-actions">
+                        <button type="submit" className="review-action-btn is-primary" disabled={isBusy}>
+                          {isBusy ? 'በማስቀመጥ ላይ...' : 'አስቀምጥ'}
+                        </button>
+                        <button type="button" className="review-action-btn" onClick={cancelEditingReview} disabled={isBusy}>
+                          ተው
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <>
+                      <p className="review-body">“{item.review}”</p>
+                      <div className="review-meta">
+                        <div className="review-meta-author">
+                          <strong>{item.name}</strong>
+                          <span>#{String(item.index).padStart(2, '0')}</span>
+                        </div>
+
+                        {isOwner && (
+                          <div className="review-actions">
+                            {isConfirmingDelete ? (
+                              <>
+                                <span className="review-delete-prompt">ይሰረዝ?</span>
+                                <button
+                                  type="button"
+                                  className="review-action-btn is-danger"
+                                  onClick={() => handleDeleteReview(item.id)}
+                                  disabled={isBusy}
+                                >
+                                  {isBusy ? 'በመሰረዝ ላይ...' : 'አዎ፣ ሰርዝ'}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="review-action-btn"
+                                  onClick={() => setConfirmDeleteId(null)}
+                                  disabled={isBusy}
+                                >
+                                  ተው
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  className="review-action-btn"
+                                  onClick={() => startEditingReview(item)}
+                                  disabled={Boolean(busyReviewId)}
+                                >
+                                  አስተካክል
+                                </button>
+                                <button
+                                  type="button"
+                                  className="review-action-btn is-danger"
+                                  onClick={() => {
+                                    cancelEditingReview()
+                                    setConfirmDeleteId(item.id)
+                                  }}
+                                  disabled={Boolean(busyReviewId)}
+                                >
+                                  ሰርዝ
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </article>
+              )
+            })
           )}
         </div>
       </div>
@@ -564,12 +1035,12 @@ export default function Page() {
     <section className="contact-section" id="contact">
       <div className="contact-top reveal" data-reveal>
         <span className="eyebrow">የእኛ በር ክፍት ነው</span>
-        <h2>እንገናኝ።<br/><em>ማዕዳችን ይጠብቅዎታል።</em></h2>
+        <h2>እንገናኝ።<br/><em>ማዕዳችን ይጠብቃል።</em></h2>
       </div>
       <div className="contact-card reveal" data-reveal>
         <div>
           <span className="eyebrow dark-eyebrow">አድራሻ</span>
-          <p>ሰሚት ሳፋሪ ፍየል ቤት<br/>ከዊና ጁስ ጀርባ</p>
+          <p>ሰሚት ሳፋሪ ፍየል ቤት<br/>ከዋና ጁስ ጀርባ</p>
           <a
             className="maps-button"
             href="https://www.google.com/maps/place/Guchel+ma%E2%80%99ed/@9.0107274,38.8504039,755m/data=!3m2!1e3!4b1!4m6!3m5!1s0x164b9b004b6860c9:0x4249889eaf84c18f!8m2!3d9.0107221!4d38.8529788!16s%2Fg%2F11yltt14gy?entry=ttu&g_ep=EgoyMDI2MTEyMy4wIKXMDSoASAFQAw%3D%3D"
@@ -582,9 +1053,9 @@ export default function Page() {
         <div>
           <span className="eyebrow dark-eyebrow">ስልክ</span>
           <a className="phone-link" href="tel:0965080879"><PhoneIcon /><span>096 508 0879</span></a>
-          <a className="phone-link" href="tel:0979690303"><PhoneIcon /><span>097 969 0303</span></a>
+          <a className="phone-link" href="tel:0978760303"><PhoneIcon /><span>097 876 0303</span></a>
         </div>
-        <a className="contact-order" href="https://share.beudelivery.com/Dlej9703oHKmM0NrKR6J" target="_blank" rel="noreferrer">በBEU ያዝዙ ↗</a>
+        <a className="contact-order" href={DEFAULT_BEU_URL} target="_blank" rel="noreferrer">በBEU ያዝዙ ↗</a>
       </div>
     </section>
     <footer><a className="footer-brand" href="#home">ጉቸል ማዕድ</a><span>በትጋት የተሰራ፣ በፍቅር የቀረበ</span><a href="#home">ወደ ላይ ↑</a><small>© 2025 GUCHEL MAED · ADDIS ABABA</small></footer>
@@ -599,6 +1070,63 @@ export default function Page() {
       </div>
     )}
 
-    {selected && <div className="dish-overlay" role="dialog" aria-modal="true" aria-label={`${selected} ለማዘዝ`} onClick={() => setSelected(null)}><button className="overlay-close" aria-label="ዝጋ" onClick={() => setSelected(null)}>×</button><div className="dish-preview" onClick={(event) => event.stopPropagation()}><img src={getDishImage(selected)} alt={`${selected} ምግብ`}/><div className="preview-content"><span className="eyebrow">ከጉቸል ማዕድ ጓዳ</span><h2>{selected}</h2><span className="preview-rule"/><button onClick={() => setSelected(null)}>ለማዘዝ <span>↗</span></button><div className="order-options"><a href="tel:0965080879">ለመደወል</a><a href="https://share.beudelivery.com/Dlej9703oHKmM0NrKR6J" target="_blank" rel="noreferrer">BEU Delivery ↗</a></div></div></div></div>}
+    {selected && (
+      <div className="dish-overlay" role="dialog" aria-modal="true" aria-label={`${selected.name} ለማዘዝ`} onClick={() => setSelected(null)}>
+        <button className="overlay-close" aria-label="ዝጋ" onClick={() => setSelected(null)}>×</button>
+        <div className="dish-preview" onClick={(event) => event.stopPropagation()}>
+          <img src={selected.image} alt={`${selected.name} ምግብ`}/>
+          <div className="preview-content">
+            <span className="eyebrow">ከጉቸል ማዕድ ጓዳ</span>
+            <h2>{selected.name}</h2>
+            {selected.price && <p className="preview-price">{selected.price}</p>}
+            <span className="preview-rule"/>
+
+            {deliveryCheck.status === 'checking' && (
+              <div className="delivery-notice is-checking">
+                አካባቢዎን በማረጋገጥ ላይ...
+              </div>
+            )}
+
+            {deliveryCheck.status === 'within' && (
+              <div className="delivery-notice is-within">
+                በ2 ኪ.ሜ የማድረስ ክልላችን ውስጥ ነዎት ({deliveryCheck.distanceKm.toFixed(1)} ኪ.ሜ) — በቀጥታ ደውለው ወይም በBEU ማዘዝ ይችላሉ።
+              </div>
+            )}
+
+            {deliveryCheck.status === 'outside' && (
+              <div className="delivery-notice is-outside">
+                <strong>ለጊዜው ወደ አካባቢዎ የማድረስ አገልግሎት አልጀመርንም</strong>
+                <span>ከጉቸል ማዕድ {deliveryCheck.distanceKm.toFixed(1)} ኪ.ሜ ርቀት ላይ ነዎት — እባክዎ በምትኩ በBEU Delivery ይዘዙ።</span>
+              </div>
+            )}
+
+            {(deliveryCheck.status === 'denied' || deliveryCheck.status === 'unsupported') && (
+              <div className="delivery-notice is-denied">
+                <span>የቀጥታ ማድረስ አገልግሎትን ለማሳለጥ የLocation ፈቃድ ይስጡ ወይም በBEU ይዘዙ።</span>
+                {deliveryCheck.status === 'denied' && (
+                  <button type="button" className="retry-location-btn" onClick={() => checkDeliveryRadius(true)}>
+                    አካባቢዬን እንደገና አረጋግጥ
+                  </button>
+                )}
+              </div>
+            )}
+
+            <div className="order-options">
+              {deliveryCheck.status !== 'outside' && (
+                <a href="tel:0965080879">ለመደወል</a>
+              )}
+              <a
+                className={deliveryCheck.status === 'outside' ? 'beu-suggested-btn' : undefined}
+                href={selected.beuUrl}
+                target="_blank"
+                rel="noreferrer"
+              >
+                BEU Delivery ↗
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+    )}
   </main>
 }
