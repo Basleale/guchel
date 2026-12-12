@@ -1,96 +1,106 @@
-import { NextResponse } from 'next/server'
 import crypto from 'node:crypto'
+import { NextResponse } from 'next/server'
+import { getAlekaSession } from '@/lib/aleka-auth'
+import { getSupabaseAdmin } from '@/lib/supabase'
 
 export const dynamic = 'force-dynamic'
 
-type StoredReviewItem = {
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+type DbReviewRow = {
   id: string
-  index: number
   name: string
   review: string
   token?: string
+  is_hidden: boolean
+  created_at: string
 }
 
-type PublicReviewItem = {
+export type PublicReviewItem = {
   id: string
   index: number
   name: string
   review: string
+  created_at: string
 }
 
-const BIN_ID = process.env.JSONBIN_BIN_ID
-const MASTER_KEY = process.env.JSONBIN_MASTER_KEY
+export type AdminReviewItem = PublicReviewItem & {
+  is_hidden: boolean
+}
 
-function getBinUrl() {
-  if (!BIN_ID || !MASTER_KEY) {
-    throw new Error('Missing JSONBIN_BIN_ID or JSONBIN_MASTER_KEY environment variables.')
+function safeTokenEqual(a: string, b: string): boolean {
+  const hashA = crypto.createHash('sha256').update(a).digest()
+  const hashB = crypto.createHash('sha256').update(b).digest()
+  return crypto.timingSafeEqual(hashA, hashB)
+}
+
+async function fetchPublicReviews(): Promise<PublicReviewItem[]> {
+  const supabase = getSupabaseAdmin()
+  const { data, error } = await supabase
+    .from('reviews')
+    .select('id, name, review, created_at')
+    .eq('is_hidden', false)
+    .order('created_at', { ascending: true })
+
+  if (error) {
+    throw new Error(error.message)
   }
-  return `https://api.jsonbin.io/v3/b/${BIN_ID}`
-}
 
-function toPublicReviews(reviews: StoredReviewItem[]): PublicReviewItem[] {
-  return [...reviews]
+  const rows = (data ?? []) as Omit<DbReviewRow, 'is_hidden' | 'token'>[]
+  return rows
     .map((item, i) => ({
       id: item.id,
       index: i + 1,
       name: item.name,
       review: item.review,
+      created_at: item.created_at,
     }))
     .reverse()
 }
 
-async function fetchStoredReviews(): Promise<StoredReviewItem[]> {
-  const res = await fetch(`${getBinUrl()}/latest`, {
-    method: 'GET',
-    headers: {
-      'X-Master-Key': MASTER_KEY!,
-    },
-    cache: 'no-store',
-  })
+async function fetchAdminReviews(): Promise<AdminReviewItem[]> {
+  const supabase = getSupabaseAdmin()
+  const { data, error } = await supabase
+    .from('reviews')
+    .select('id, name, review, is_hidden, created_at')
+    .order('created_at', { ascending: true })
 
-  if (!res.ok) {
-    const text = await res.text().catch(() => '')
-    throw new Error(`JSONBin read failed (${res.status}): ${text}`)
+  if (error) {
+    throw new Error(error.message)
   }
 
-  const data = await res.json()
-  const list = Array.isArray(data?.record?.reviews) ? data.record.reviews : []
-
-  return list.map((item: Partial<StoredReviewItem>, i: number) => ({
-    id: typeof item.id === 'string' && item.id.trim() ? item.id : `legacy-${i + 1}`,
-    index: i + 1,
-    name: String(item.name ?? 'እንግዳ'),
-    review: String(item.review ?? ''),
-    ...(typeof item.token === 'string' && item.token ? { token: item.token } : {}),
-  }))
+  const rows = (data ?? []) as Omit<DbReviewRow, 'token'>[]
+  return rows
+    .map((item, i) => ({
+      id: item.id,
+      index: i + 1,
+      name: item.name,
+      review: item.review,
+      is_hidden: item.is_hidden,
+      created_at: item.created_at,
+    }))
+    .reverse()
 }
 
-async function saveStoredReviews(reviews: StoredReviewItem[]): Promise<void> {
-  const normalized = reviews.map((item, i) => ({
-    ...item,
-    index: i + 1,
-  }))
-
-  const res = await fetch(getBinUrl(), {
-    method: 'PUT',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Master-Key': MASTER_KEY!,
-    },
-    body: JSON.stringify({ reviews: normalized }),
-    cache: 'no-store',
-  })
-
-  if (!res.ok) {
-    const text = await res.text().catch(() => '')
-    throw new Error(`JSONBin write failed (${res.status}): ${text}`)
-  }
-}
-
-export async function GET() {
+export async function GET(request: Request) {
   try {
-    const reviews = await fetchStoredReviews()
-    return NextResponse.json({ reviews: toPublicReviews(reviews) })
+    const url = new URL(request.url)
+    const includeHidden =
+      url.searchParams.get('includeHidden') === '1' ||
+      url.searchParams.get('includeHidden') === 'true'
+
+    if (includeHidden) {
+      const session = await getAlekaSession()
+      if (!session) {
+        return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 })
+      }
+      const reviews = await fetchAdminReviews()
+      return NextResponse.json({ reviews })
+    }
+
+    const reviews = await fetchPublicReviews()
+    return NextResponse.json({ reviews })
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Could not load reviews.'
     return NextResponse.json({ reviews: [], error: message }, { status: 500 })
@@ -110,30 +120,35 @@ export async function POST(request: Request) {
       .slice(0, 500)
 
     if (!name || !review) {
-      return NextResponse.json({ error: 'እባክዎ ስምዎን እና አስተያየትዎን ያስገቡ።' }, { status: 400 })
+      return NextResponse.json(
+        { error: 'እባክዎ ስምዎን እና አስተያየትዎን ያስገቡ።' },
+        { status: 400 }
+      )
     }
 
-    const existing = await fetchStoredReviews()
-    const id = crypto.randomUUID()
     const token = crypto.randomUUID()
+    const supabase = getSupabaseAdmin()
 
-    const updated: StoredReviewItem[] = [
-      ...existing,
-      {
-        id,
-        index: existing.length + 1,
+    const { data: inserted, error: insertError } = await supabase
+      .from('reviews')
+      .insert({
         name,
         review,
         token,
-      },
-    ]
+        is_hidden: false,
+      })
+      .select('id')
+      .single()
 
-    await saveStoredReviews(updated)
+    if (insertError || !inserted) {
+      throw new Error(insertError?.message || 'Could not save review.')
+    }
 
+    const reviews = await fetchPublicReviews()
     return NextResponse.json(
       {
-        reviews: toPublicReviews(updated),
-        created: { id, token },
+        reviews,
+        created: { id: inserted.id, token },
       },
       { status: 201 }
     )
@@ -147,6 +162,38 @@ export async function PATCH(request: Request) {
   try {
     const body = await request.json().catch(() => null)
     const id = String(body?.id ?? '').trim()
+
+    if (!id || !UUID_REGEX.test(id)) {
+      return NextResponse.json({ error: 'አስተያየቱ አልተገኘም።' }, { status: 404 })
+    }
+
+    // Branch 1: Admin moderation (Hide / Unhide review)
+    if (typeof body?.is_hidden === 'boolean') {
+      const session = await getAlekaSession()
+      if (!session) {
+        return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 })
+      }
+
+      const supabase = getSupabaseAdmin()
+      const { data: updatedRow, error: updateError } = await supabase
+        .from('reviews')
+        .update({ is_hidden: body.is_hidden })
+        .eq('id', id)
+        .select('id')
+        .maybeSingle()
+
+      if (updateError) {
+        throw new Error(updateError.message)
+      }
+      if (!updatedRow) {
+        return NextResponse.json({ error: 'Review not found.' }, { status: 404 })
+      }
+
+      const reviews = await fetchAdminReviews()
+      return NextResponse.json({ reviews })
+    }
+
+    // Branch 2: Visitor editing their own review via local token
     const token = String(body?.token ?? '').trim()
     const name = String(body?.name ?? '')
       .replace(/[\r\n]+/g, ' ')
@@ -157,30 +204,46 @@ export async function PATCH(request: Request) {
       .trim()
       .slice(0, 500)
 
-    if (!id || !token) {
-      return NextResponse.json({ error: 'ይህን አስተያየት ለማስተካከል ፈቃድ የለዎትም።' }, { status: 403 })
+    if (!token) {
+      return NextResponse.json(
+        { error: 'ይህን አስተያየት ለማስተካከል ፈቃድ የለዎትም።' },
+        { status: 403 }
+      )
     }
     if (!name || !review) {
-      return NextResponse.json({ error: 'እባክዎ ስምዎን እና አስተያየትዎን ያስገቡ።' }, { status: 400 })
+      return NextResponse.json(
+        { error: 'እባክዎ ስምዎን እና አስተያየትዎን ያስገቡ።' },
+        { status: 400 }
+      )
     }
 
-    const existing = await fetchStoredReviews()
-    const targetIndex = existing.findIndex((item) => item.id === id)
+    const supabase = getSupabaseAdmin()
+    const { data: existing, error: findError } = await supabase
+      .from('reviews')
+      .select('id, token')
+      .eq('id', id)
+      .maybeSingle()
 
-    if (targetIndex === -1) {
+    if (findError) throw new Error(findError.message)
+    if (!existing) {
       return NextResponse.json({ error: 'አስተያየቱ አልተገኘም።' }, { status: 404 })
     }
-    if (!existing[targetIndex].token || existing[targetIndex].token !== token) {
-      return NextResponse.json({ error: 'ይህን አስተያየት ለማስተካከል ፈቃድ የለዎትም።' }, { status: 403 })
+    if (!existing.token || !safeTokenEqual(existing.token, token)) {
+      return NextResponse.json(
+        { error: 'ይህን አስተያየት ለማስተካከል ፈቃድ የለዎትም።' },
+        { status: 403 }
+      )
     }
 
-    const updated = existing.map((item, idx) =>
-      idx === targetIndex ? { ...item, name, review } : item
-    )
+    const { error: updateError } = await supabase
+      .from('reviews')
+      .update({ name, review })
+      .eq('id', id)
 
-    await saveStoredReviews(updated)
+    if (updateError) throw new Error(updateError.message)
 
-    return NextResponse.json({ reviews: toPublicReviews(updated) })
+    const reviews = await fetchPublicReviews()
+    return NextResponse.json({ reviews })
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Could not update review.'
     return NextResponse.json({ error: message }, { status: 500 })
@@ -193,27 +256,43 @@ export async function DELETE(request: Request) {
     const id = String(body?.id ?? '').trim()
     const token = String(body?.token ?? '').trim()
 
-    if (!id || !token) {
-      return NextResponse.json({ error: 'ይህን አስተያየት ለመሰረዝ ፈቃድ የለዎትም።' }, { status: 403 })
-    }
-
-    const existing = await fetchStoredReviews()
-    const target = existing.find((item) => item.id === id)
-
-    if (!target) {
+    if (!id || !UUID_REGEX.test(id)) {
       return NextResponse.json({ error: 'አስተያየቱ አልተገኘም።' }, { status: 404 })
     }
-    if (!target.token || target.token !== token) {
-      return NextResponse.json({ error: 'ይህን አስተያየት ለመሰረዝ ፈቃድ የለዎትም።' }, { status: 403 })
+    if (!token) {
+      return NextResponse.json(
+        { error: 'ይህን አስተያየት ለመሰረዝ ፈቃድ የለዎትም።' },
+        { status: 403 }
+      )
     }
 
-    const updated = existing
-      .filter((item) => item.id !== id)
-      .map((item, i) => ({ ...item, index: i + 1 }))
+    const supabase = getSupabaseAdmin()
+    const { data: existing, error: findError } = await supabase
+      .from('reviews')
+      .select('id, token')
+      .eq('id', id)
+      .maybeSingle()
 
-    await saveStoredReviews(updated)
+    if (findError) throw new Error(findError.message)
+    if (!existing) {
+      return NextResponse.json({ error: 'አስተያየቱ አልተገኘም።' }, { status: 404 })
+    }
+    if (!existing.token || !safeTokenEqual(existing.token, token)) {
+      return NextResponse.json(
+        { error: 'ይህን አስተያየት ለመሰረዝ ፈቃድ የለዎትም።' },
+        { status: 403 }
+      )
+    }
 
-    return NextResponse.json({ reviews: toPublicReviews(updated) })
+    const { error: deleteError } = await supabase
+      .from('reviews')
+      .delete()
+      .eq('id', id)
+
+    if (deleteError) throw new Error(deleteError.message)
+
+    const reviews = await fetchPublicReviews()
+    return NextResponse.json({ reviews })
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Could not delete review.'
     return NextResponse.json({ error: message }, { status: 500 })

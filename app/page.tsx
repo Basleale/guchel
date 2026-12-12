@@ -7,14 +7,28 @@ type ReviewItem = {
   index: number
   name: string
   review: string
+  created_at?: string
 }
 
 type MenuItem = {
+  id: string
+  category: 'meat' | 'fasting'
   name: string
-  price?: string
-  beuUrl: string
-  image: string
+  price: string
+  beu_url: string
+  thumbnail_url?: string | null
 }
+
+type NewsfeedPost = {
+  id: string
+  title: string
+  body: string
+  image_url: string | null
+  author: string
+  created_at: string
+}
+
+type AnalyticsEventType = 'visit' | 'dish_click' | 'order_beu' | 'order_call'
 
 type DeliveryCheckState =
   | { status: 'idle' }
@@ -28,42 +42,43 @@ const DEFAULT_BEU_URL = 'https://share.beudelivery.com/Dlej9703oHKmM0NrKR6J'
 const GUCHEL_COORDS = { lat: 9.0107221, lng: 38.8529788 }
 const DELIVERY_RADIUS_KM = 2
 const REVIEW_TOKENS_STORAGE_KEY = 'guchel_review_tokens'
+const VISITOR_ID_STORAGE_KEY = 'guchel_visitor_id'
 
 const fastingImages = ['/Fast 4.png', '/Fast 2.png', '/Fast 3.png', '/Fast 1.png']
 const meatImages = ['/Fisk 3.png', '/Fisk 1.png', '/Fisk 2.png', '/Fisk 4.png']
 
-const meatMenu: MenuItem[] = [
-  { name: 'ጥብስ ፍርፍር እና ዱለት', price: '817 ብር', beuUrl: 'https://share.beudelivery.com/2vejAEBU2JlsM9eR0Rxq', image: meatImages[0] },
-  { name: 'አፋኝ', price: '450 ብር', beuUrl: 'https://share.beudelivery.com/OL6Mby6UR23UmxMd4y2Y', image: meatImages[1] },
-  { name: 'ጥብስ', price: '500 ብር', beuUrl: 'https://share.beudelivery.com/195x0JMUXLNUMaGLAVgv', image: meatImages[2] },
-  { name: 'ቀይ ሥጋ ወጥ', price: '450 ብር', beuUrl: 'https://share.beudelivery.com/Z8m1AQvUBevT7rKp0MLN', image: meatImages[3] },
-  { name: 'ምንቸት', price: '410 ብር', beuUrl: 'https://share.beudelivery.com/Pa8r4NDUEpgINvO80vKJ', image: meatImages[0] },
-  { name: 'ዱለት', price: '450 ብር', beuUrl: 'https://share.beudelivery.com/MVD1b5OUXDLU58RVAnvz', image: meatImages[1] },
-  { name: 'ቋንጣ ፍርፍር', price: '500 ብር', beuUrl: 'https://share.beudelivery.com/xq674WBUM36s8mVgbOeX', image: meatImages[2] },
-  { name: 'እንቁላል በሥጋ', price: '410 ብር', beuUrl: 'https://share.beudelivery.com/EmBRALzUdXDiLPpqbq1D', image: meatImages[3] },
-  { name: 'ወላንዶ', price: '450 ብር', beuUrl: 'https://share.beudelivery.com/VY1W0KvUoezIBoEkABXN', image: meatImages[0] },
-  { name: 'ጨጨብሳ', price: '280 ብር', beuUrl: 'https://share.beudelivery.com/pk3n47rUJ37u3wEwbWw9', image: meatImages[1] },
-  { name: 'ጥብስ ፍርፍር', price: '450 ብር', beuUrl: 'https://share.beudelivery.com/5Ldn0VVUewDsNY6Y0myN', image: meatImages[2] },
-  { name: 'ጥብስ፣ ዱለት እና እንቁላል በሥጋ', price: '1100 ብር', beuUrl: 'https://share.beudelivery.com/M6ED0Y1Ue7OsYVEo025Z', image: meatImages[3] },
-  { name: 'እንቁላል ፍርፍር', price: '360 ብር', beuUrl: 'https://share.beudelivery.com/3xr90RxUgZdUJ1BB4epy', image: meatImages[0] },
+const fallbackMeatMenu: MenuItem[] = [
+  { id: 'seed-m1', category: 'meat', name: 'ጥብስ ፍርፍር እና ዱለት', price: '817 ብር', beu_url: 'https://share.beudelivery.com/2vejAEBU2JlsM9eR0Rxq', thumbnail_url: null },
+  { id: 'seed-m2', category: 'meat', name: 'አፋኝ', price: '450 ብር', beu_url: 'https://share.beudelivery.com/OL6Mby6UR23UmxMd4y2Y', thumbnail_url: null },
+  { id: 'seed-m3', category: 'meat', name: 'ጥብስ', price: '500 ብር', beu_url: 'https://share.beudelivery.com/195x0JMUXLNUMaGLAVgv', thumbnail_url: null },
+  { id: 'seed-m4', category: 'meat', name: 'ቀይ ሥጋ ወጥ', price: '450 ብር', beu_url: 'https://share.beudelivery.com/Z8m1AQvUBevT7rKp0MLN', thumbnail_url: null },
+  { id: 'seed-m5', category: 'meat', name: 'ምንቸት', price: '410 ብር', beu_url: 'https://share.beudelivery.com/Pa8r4NDUEpgINvO80vKJ', thumbnail_url: null },
+  { id: 'seed-m6', category: 'meat', name: 'ዱለት', price: '450 ብር', beu_url: 'https://share.beudelivery.com/MVD1b5OUXDLU58RVAnvz', thumbnail_url: null },
+  { id: 'seed-m7', category: 'meat', name: 'ቋንጣ ፍርፍር', price: '500 ብር', beu_url: 'https://share.beudelivery.com/xq674WBUM36s8mVgbOeX', thumbnail_url: null },
+  { id: 'seed-m8', category: 'meat', name: 'እንቁላል በሥጋ', price: '410 ብር', beu_url: 'https://share.beudelivery.com/EmBRALzUdXDiLPpqbq1D', thumbnail_url: null },
+  { id: 'seed-m9', category: 'meat', name: 'ወላንዶ', price: '450 ብር', beu_url: 'https://share.beudelivery.com/VY1W0KvUoezIBoEkABXN', thumbnail_url: null },
+  { id: 'seed-m10', category: 'meat', name: 'ጨጨብሳ', price: '280 ብር', beu_url: 'https://share.beudelivery.com/pk3n47rUJ37u3wEwbWw9', thumbnail_url: null },
+  { id: 'seed-m11', category: 'meat', name: 'ጥብስ ፍርፍር', price: '450 ብር', beu_url: 'https://share.beudelivery.com/5Ldn0VVUewDsNY6Y0myN', thumbnail_url: null },
+  { id: 'seed-m12', category: 'meat', name: 'ጥብስ፣ ዱለት እና እንቁላል በሥጋ', price: '1100 ብር', beu_url: 'https://share.beudelivery.com/M6ED0Y1Ue7OsYVEo025Z', thumbnail_url: null },
+  { id: 'seed-m13', category: 'meat', name: 'እንቁላል ፍርፍር', price: '360 ብር', beu_url: 'https://share.beudelivery.com/3xr90RxUgZdUJ1BB4epy', thumbnail_url: null },
 ]
 
-const fastingMenu: MenuItem[] = [
-  { name: 'ሶያ ጥብስ', price: '350 ብር', beuUrl: 'https://share.beudelivery.com/RqMgblVUGkof1gvlA1x5', image: fastingImages[0] },
-  { name: 'የጾም ኮምቦ', price: '460 ብር', beuUrl: 'https://share.beudelivery.com/nqeM4MpUNePcKDWKbrQd', image: fastingImages[1] },
-  { name: 'ፍርፍር', price: '240 ብር', beuUrl: 'https://share.beudelivery.com/9Peq03YUKmMIgVg54Elx', image: fastingImages[2] },
-  { name: 'ድርቆሽ ፍርፍር', price: '340 ብር', beuUrl: 'https://share.beudelivery.com/pk3n47rUJ37u3X3GbWw9', image: fastingImages[3] },
-  { name: 'ስፔሻል ፉል', price: '360 ብር', beuUrl: 'https://share.beudelivery.com/195x0JMUXLNUMkj2AVgv', image: fastingImages[0] },
-  { name: 'ፓስታ በሶስ', price: '320 ብር', beuUrl: 'https://share.beudelivery.com/1avR0P3U3mysXV3zABne', image: fastingImages[1] },
-  { name: 'በያይነት', price: '500 ብር', beuUrl: DEFAULT_BEU_URL, image: fastingImages[2] },
-  { name: 'ሽሮ በሰላጣ', price: '550 ብር', beuUrl: 'https://share.beudelivery.com/naGNbokUyK6IZOYebXyD', image: fastingImages[3] },
-  { name: 'ድንች ወጥ', price: '270 ብር', beuUrl: DEFAULT_BEU_URL, image: fastingImages[0] },
-  { name: 'ምስር ወጥ', price: '360 ብር', beuUrl: DEFAULT_BEU_URL, image: fastingImages[1] },
-  { name: 'ተጋቢኖ', price: '320 ብር', beuUrl: 'https://share.beudelivery.com/qoZY4znUn7ZfwaVE4PjB', image: fastingImages[2] },
-  { name: 'ሩዝ በአትክልት', price: '320 ብር', beuUrl: 'https://share.beudelivery.com/195x0JMUXLNUM2MZAVgv', image: fastingImages[3] },
-  { name: 'ቲማቲም ለብለብ', price: '270 ብር', beuUrl: 'https://share.beudelivery.com/BlWj0XoUQvYsgzayAnVa', image: fastingImages[0] },
-  { name: 'ፓስታ በአትክልት', price: '320 ብር', beuUrl: 'https://share.beudelivery.com/wrK5AvVUwV9i63m6AOYd', image: fastingImages[1] },
-  { name: 'ሱፍ ፍትፍት', price: '380 ብር', beuUrl: 'https://share.beudelivery.com/aqoVbG9UGJ7f5XjgAJ7D', image: fastingImages[2] },
+const fallbackFastingMenu: MenuItem[] = [
+  { id: 'seed-f1', category: 'fasting', name: 'ሶያ ጥብስ', price: '350 ብር', beu_url: 'https://share.beudelivery.com/RqMgblVUGkof1gvlA1x5', thumbnail_url: null },
+  { id: 'seed-f2', category: 'fasting', name: 'የጾም ኮምቦ', price: '460 ብር', beu_url: 'https://share.beudelivery.com/nqeM4MpUNePcKDWKbrQd', thumbnail_url: null },
+  { id: 'seed-f3', category: 'fasting', name: 'ፍርፍር', price: '240 ብር', beu_url: 'https://share.beudelivery.com/9Peq03YUKmMIgVg54Elx', thumbnail_url: null },
+  { id: 'seed-f4', category: 'fasting', name: 'ድርቆሽ ፍርፍር', price: '340 ብር', beu_url: 'https://share.beudelivery.com/pk3n47rUJ37u3X3GbWw9', thumbnail_url: null },
+  { id: 'seed-f5', category: 'fasting', name: 'ስፔሻል ፉል', price: '360 ብር', beu_url: 'https://share.beudelivery.com/195x0JMUXLNUMkj2AVgv', thumbnail_url: null },
+  { id: 'seed-f6', category: 'fasting', name: 'ፓስታ በሶስ', price: '320 ብር', beu_url: 'https://share.beudelivery.com/1avR0P3U3mysXV3zABne', thumbnail_url: null },
+  { id: 'seed-f7', category: 'fasting', name: 'በያይነት', price: '500 ብር', beu_url: DEFAULT_BEU_URL, thumbnail_url: null },
+  { id: 'seed-f8', category: 'fasting', name: 'ሽሮ በሰላጣ', price: '550 ብር', beu_url: 'https://share.beudelivery.com/naGNbokUyK6IZOYebXyD', thumbnail_url: null },
+  { id: 'seed-f9', category: 'fasting', name: 'ድንች ወጥ', price: '270 ብር', beu_url: DEFAULT_BEU_URL, thumbnail_url: null },
+  { id: 'seed-f10', category: 'fasting', name: 'ምስር ወጥ', price: '360 ብር', beu_url: DEFAULT_BEU_URL, thumbnail_url: null },
+  { id: 'seed-f11', category: 'fasting', name: 'ተጋቢኖ', price: '320 ብር', beu_url: 'https://share.beudelivery.com/qoZY4znUn7ZfwaVE4PjB', thumbnail_url: null },
+  { id: 'seed-f12', category: 'fasting', name: 'ሩዝ በአትክልት', price: '320 ብር', beu_url: 'https://share.beudelivery.com/195x0JMUXLNUM2MZAVgv', thumbnail_url: null },
+  { id: 'seed-f13', category: 'fasting', name: 'ቲማቲም ለብለብ', price: '270 ብር', beu_url: 'https://share.beudelivery.com/BlWj0XoUQvYsgzayAnVa', thumbnail_url: null },
+  { id: 'seed-f14', category: 'fasting', name: 'ፓስታ በአትክልት', price: '320 ብር', beu_url: 'https://share.beudelivery.com/wrK5AvVUwV9i63m6AOYd', thumbnail_url: null },
+  { id: 'seed-f15', category: 'fasting', name: 'ሱፍ ፍትፍት', price: '380 ብር', beu_url: 'https://share.beudelivery.com/aqoVbG9UGJ7f5XjgAJ7D', thumbnail_url: null },
 ]
 
 /* Warm, popping restaurant palettes — dominant rich brown with amber, honey & terracotta (no green wash) */
@@ -85,6 +100,34 @@ function getDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number): 
     Math.sin(dLat / 2) * Math.sin(dLat / 2) +
     Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2)
   return R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)))
+}
+
+function getOrCreateVisitorId(): string {
+  try {
+    const existing = window.localStorage.getItem(VISITOR_ID_STORAGE_KEY)
+    if (existing) return existing
+    const created =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `v_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
+    window.localStorage.setItem(VISITOR_ID_STORAGE_KEY, created)
+    return created
+  } catch {
+    return `v_${Date.now()}`
+  }
+}
+
+function formatNewsDate(iso: string): string {
+  try {
+    return new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Africa/Addis_Ababa',
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    }).format(new Date(iso))
+  } catch {
+    return ''
+  }
 }
 
 const floatingIcons = [
@@ -208,6 +251,34 @@ function FoodIcon({ type, size }: { type: (typeof floatingIcons)[number]['type']
   }
 }
 
+/* Iconic Fork, Plate & Knife Placeholder */
+function PlatePlaceholderIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 120 120"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="3.4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {/* Left Fork */}
+      <path d="M20 26v21c0 5.5 3.6 9 8 9s8-3.5 8-9V26" />
+      <path d="M28 26v68" />
+
+      {/* Center Plate */}
+      <circle cx="60" cy="60" r="24" />
+      <circle cx="60" cy="60" r="15.5" strokeDasharray="3 4" strokeOpacity="0.65" />
+
+      {/* Right Knife */}
+      <path d="M95 26v68" />
+      <path d="M95 26c6.5 2.5 9 11 9 22 0 7.5-3 12-9 14" />
+    </svg>
+  )
+}
+
 function PhoneIcon() {
   return (
     <svg
@@ -228,8 +299,13 @@ function PhoneIcon() {
 }
 
 export default function Page() {
+  const [meatMenu, setMeatMenu] = useState<MenuItem[]>(fallbackMeatMenu)
+  const [fastingMenu, setFastingMenu] = useState<MenuItem[]>(fallbackFastingMenu)
+  const [newsPosts, setNewsPosts] = useState<NewsfeedPost[]>([])
+  const [newsLoading, setNewsLoading] = useState(true)
+
   const [selected, setSelected] = useState<MenuItem | null>(null)
-  const [hoveredDish, setHoveredDish] = useState<{ src: string; x: number; y: number } | null>(null)
+  const [hoveredDish, setHoveredDish] = useState<{ item: MenuItem; x: number; y: number } | null>(null)
   const [activeMenuTab, setActiveMenuTab] = useState<'meat' | 'fasting'>('meat')
   const [tabDirection, setTabDirection] = useState<'initial' | 'from-right' | 'from-left'>('initial')
   const [deliveryCheck, setDeliveryCheck] = useState<DeliveryCheckState>({ status: 'idle' })
@@ -260,7 +336,41 @@ export default function Page() {
   const heroSectionRef = useRef<HTMLElement | null>(null)
   const heroVideoRef = useRef<HTMLVideoElement | null>(null)
   const heroWasOutRef = useRef(false)
+  const visitLoggedRef = useRef(false)
   const dragStateRef = useRef<{ startY: number; startScrollY: number; maxThumbY: number; scrollableDistance: number } | null>(null)
+
+  const trackEvent = useCallback(
+    (
+      eventType: AnalyticsEventType,
+      dishName?: string | null,
+      category?: 'meat' | 'fasting' | 'general' | null
+    ) => {
+      if (typeof window === 'undefined') return
+      const payload = JSON.stringify({
+        event_type: eventType,
+        dish_name: dishName ?? null,
+        category: category ?? null,
+        visitor_id: getOrCreateVisitorId(),
+      })
+
+      try {
+        if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+          const blob = new Blob([payload], { type: 'application/json' })
+          if (navigator.sendBeacon('/api/analytics', blob)) return
+        }
+      } catch {
+        // Fallback to fetch below
+      }
+
+      fetch('/api/analytics', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: payload,
+        keepalive: true,
+      }).catch(() => {})
+    },
+    []
+  )
 
   const saveTokensToStorage = useCallback((nextTokens: Record<string, string>) => {
     setOwnedReviewTokens(nextTokens)
@@ -305,6 +415,7 @@ export default function Page() {
   const handleSelectDish = (item: MenuItem) => {
     setHoveredDish(null)
     setSelected(item)
+    trackEvent('dish_click', item.name, item.category)
     checkDeliveryRadius(false)
   }
 
@@ -353,6 +464,14 @@ export default function Page() {
     }
   }, [])
 
+  /* Record site visit once per page load */
+  useEffect(() => {
+    if (visitLoggedRef.current) return
+    visitLoggedRef.current = true
+    trackEvent('visit', null, 'general')
+  }, [trackEvent])
+
+  /* Load live Menu, Newsfeed, and Reviews from Supabase APIs */
   useEffect(() => {
     try {
       const raw = window.localStorage.getItem(REVIEW_TOKENS_STORAGE_KEY)
@@ -365,6 +484,24 @@ export default function Page() {
     } catch {
       // Ignore malformed storage
     }
+
+    fetch('/api/menu', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data && Array.isArray(data.items) && data.items.length > 0) {
+          setMeatMenu(Array.isArray(data.meat) ? data.meat : [])
+          setFastingMenu(Array.isArray(data.fasting) ? data.fasting : [])
+        }
+      })
+      .catch(() => {})
+
+    fetch('/api/newsfeed', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : { posts: [] }))
+      .then((data) => {
+        if (Array.isArray(data.posts)) setNewsPosts(data.posts)
+      })
+      .catch(() => {})
+      .finally(() => setNewsLoading(false))
 
     fetch('/api/reviews', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : { reviews: [] }))
@@ -482,7 +619,7 @@ export default function Page() {
       cancelAnimationFrame(raf)
       window.clearTimeout(timer)
     }
-  }, [activeMenuTab, syncVisibleNodes])
+  }, [activeMenuTab, meatMenu, fastingMenu, newsPosts, syncVisibleNodes])
 
   useEffect(() => {
     let frame = 0
@@ -674,18 +811,18 @@ export default function Page() {
     }
   }
 
-  const updateHoverPosition = (imageSrc: string, clientX: number, clientY: number) => {
-    const previewWidth = 220
-    const previewHeight = 220
+  const updateHoverPosition = (item: MenuItem, clientX: number, clientY: number) => {
+    const previewSize = item.thumbnail_url ? 176 : 148
     const offset = 22
-    const x = clientX + offset + previewWidth > window.innerWidth - 36
-      ? Math.max(24, clientX - previewWidth - offset)
-      : clientX + offset
+    const x =
+      clientX + offset + previewSize > window.innerWidth - 36
+        ? Math.max(24, clientX - previewSize - offset)
+        : clientX + offset
     const y = Math.min(
-      Math.max(20, clientY - previewHeight / 2),
-      window.innerHeight - previewHeight - 20
+      Math.max(20, clientY - previewSize / 2),
+      window.innerHeight - previewSize - 20
     )
-    setHoveredDish({ src: imageSrc, x, y })
+    setHoveredDish({ item, x, y })
   }
 
   const handleThumbPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -734,25 +871,40 @@ export default function Page() {
     window.scrollTo({ top: ratio * scrollableDistance, behavior: 'smooth' })
   }
 
-  const renderItems = (items: MenuItem[], offset = 0) => items.map((item, index) => (
-    <button
-      className={`dish-row${item.price ? ' has-price' : ''}`}
-      data-ratchet
-      key={`${item.name}-${index}`}
-      onClick={() => handleSelectDish(item)}
-      onMouseEnter={(event) => updateHoverPosition(item.image, event.clientX, event.clientY)}
-      onMouseMove={(event) => updateHoverPosition(item.image, event.clientX, event.clientY)}
-      onMouseLeave={() => setHoveredDish(null)}
-    >
-      <img className="dish-row-thumb" src={item.image} alt="" loading="lazy" aria-hidden="true" />
-      <span className="dish-name">{item.name}</span>
-      <i aria-hidden="true"/>
-      {item.price && <span className="dish-price">{item.price}</span>}
-      <span className="dish-arrow">↗</span>
-      <span className="sr-only">የ{item.name} ምግብን ለማዘዝ ይምረጡ</span>
-      <span className="dish-index">{String(index + offset + 1).padStart(2, '0')}</span>
-    </button>
-  ))
+  const renderItems = (items: MenuItem[], offset = 0) =>
+    items.map((item, index) => (
+      <button
+        className={`dish-row${item.price ? ' has-price' : ''}`}
+        data-ratchet
+        key={item.id || `${item.name}-${index}`}
+        onClick={() => handleSelectDish(item)}
+        onMouseEnter={(event) => updateHoverPosition(item, event.clientX, event.clientY)}
+        onMouseMove={(event) => updateHoverPosition(item, event.clientX, event.clientY)}
+        onMouseLeave={() => setHoveredDish(null)}
+      >
+        <span
+          className={`dish-row-placeholder${item.thumbnail_url ? ' has-photo' : ''}`}
+          aria-hidden="true"
+        >
+          {item.thumbnail_url ? (
+            <img
+              className="dish-row-thumb-img"
+              src={item.thumbnail_url}
+              alt=""
+              loading="lazy"
+            />
+          ) : (
+            <PlatePlaceholderIcon className="dish-placeholder-svg" />
+          )}
+        </span>
+        <span className="dish-name">{item.name}</span>
+        <i aria-hidden="true" />
+        {item.price && <span className="dish-price">{item.price}</span>}
+        <span className="dish-arrow">↗</span>
+        <span className="sr-only">የ{item.name} ምግብን ለማዘዝ ይምረጡ</span>
+        <span className="dish-index">{String(index + offset + 1).padStart(2, '0')}</span>
+      </button>
+    ))
 
   const tabAnimationClass =
     tabDirection === 'from-right'
@@ -761,372 +913,597 @@ export default function Page() {
         ? ' tab-slide-from-left'
         : ''
 
-  return <main>
-    <div className="ambient-backdrop" aria-hidden="true"/>
-    <div className="floating-food-icons" aria-hidden="true">
-      <div className="floating-food-icons-layer">
-        {floatingIcons.map((icon, i) => (
-          <span
-            className="floating-food-icon"
-            key={i}
-            style={{
-              top: icon.top,
-              left: icon.left,
-              animationDuration: `${icon.duration}s`,
-              animationDelay: `${icon.delay}s`,
-            }}
-          >
-            <FoodIcon type={icon.type} size={icon.size} />
-          </span>
-        ))}
-      </div>
-    </div>
-    <div className="site-frame site-frame-left" aria-hidden="true"><div ref={frameLeftRef} className="site-frame-inner"/></div>
-    <div className="site-frame site-frame-right" aria-hidden="true"><div ref={frameRightRef} className="site-frame-inner"/></div>
-    <div className="site-frame-mobile site-frame-top" aria-hidden="true"/>
-    <div className="site-frame-mobile site-frame-bottom" aria-hidden="true"/>
-    <div className="site-vignette" aria-hidden="true"/>
-    <div className="custom-scroll-track" aria-hidden="true" onClick={handleTrackClick}>
-      <div
-        className={`custom-scroll-thumb${isDraggingThumb ? ' is-dragging' : ''}`}
-        onPointerDown={handleThumbPointerDown}
-        onPointerMove={handleThumbPointerMove}
-        onPointerUp={handleThumbPointerUp}
-        onPointerCancel={handleThumbPointerUp}
-      />
-    </div>
-    <header className={`site-header${logoDocked ? ' is-scrolled' : ''}`}><div className="header-brand-space" aria-hidden="true"/><button className="menu-toggle" aria-label={mobileNav ? 'ዝጋ' : 'ማስፈንጠሪያዎች'} aria-expanded={mobileNav && logoDocked} aria-controls="site-navigation" onClick={() => setMobileNav(!mobileNav)}>{mobileNav ? 'ዝጋ' : 'ማስፈንጠሪያዎች'}</button><nav id="site-navigation" className={mobileNav && logoDocked ? 'nav-open' : ''}><a href="#story" onClick={() => setMobileNav(false)}>ስለ እኛ</a><a href="#reviews" onClick={() => setMobileNav(false)}>አስተያየቶች</a><a href="#contact" onClick={() => setMobileNav(false)}>አድራሻ</a><a className="nav-order" href={DEFAULT_BEU_URL} target="_blank" rel="noreferrer">ይዘዙ ↗</a></nav></header>
-    <img ref={logoRef} className={`hero-logo${logoDocked ? ' logo-docked' : ''}`} src="/Mlog.png" alt="ጉቸል ማዕድ" onAnimationEnd={() => setHeroLogoVisible(true)}/>
-
-    <section ref={heroSectionRef} className="hero" id="home" aria-label="ጉቸል ማዕድ እንኳን ደህና መጡ">
-      {heroVideoSrc && (
-        <video
-          key={heroVideoSrc}
-          ref={heroVideoRef}
-          className={`hero-video${heroLogoVisible ? ' video-dimmed' : ''}${videoEnded ? ' video-ended' : ''}`}
-          src={heroVideoSrc}
-          autoPlay
-          muted
-          playsInline
-          preload="auto"
-          disableRemotePlayback
-          onCanPlay={(event) => event.currentTarget.classList.add('video-ready')}
-          onEnded={() => setVideoEnded(true)}
-        />
-      )}
-      <div className={`hero-shade${heroLogoVisible || videoEnded ? ' is-dimmed' : ''}`}/><span className="eyebrow hero-eyebrow">ምግብ፣ ባህል፣ ቤት</span><div className="hero-copy"><p>በትጋት የተሰራ፣ በፍቅር የቀረበ</p><div className="hero-quicklinks"><a className="hero-review-btn" href="#reviews">አስተያየት ይስጡ</a></div></div>
-      <div className="hero-meta"><span>ADDIS ABABA · ETHIOPIA</span><span>01 — 03</span></div>
-    </section>
-
-    <section className="menu-section" id="menu">
-      <div className="section-intro"><div className="section-intro-copy reveal" data-reveal><h1>የቤት ጣዕም</h1><p className="section-intro-tagline">Made With Mom!</p></div><div className="section-intro-art" data-intro-spin><img src={fastingImages[0]} alt="የቤት ልዩ የጾም ምግብ" loading="eager" decoding="async"/></div></div>
-
-      <div className="menu-tabs-bar" role="tablist" aria-label="የምግብ ምድቦች">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeMenuTab === 'meat'}
-          className={`menu-tab-btn${activeMenuTab === 'meat' ? ' is-active' : ''}`}
-          onClick={() => handleSwitchMenuTab('meat')}
-        >
-          <span>የፍስክ</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeMenuTab === 'fasting'}
-          className={`menu-tab-btn${activeMenuTab === 'fasting' ? ' is-active' : ''}`}
-          onClick={() => handleSwitchMenuTab('fasting')}
-        >
-          <span>የጾም</span>
-        </button>
-      </div>
-
-      <div className="menu-tab-stage">
-        {activeMenuTab === 'meat' ? (
-          <div key="tab-meat" className={`menu-category meat-category${tabAnimationClass}`} role="tabpanel">
-            <div className="category-heading reveal" data-reveal>
-              <span className="category-number">01 / 02</span>
-              <div><span className="eyebrow dark-eyebrow">የባህል ማዕድ</span><h2>የፍስክ</h2></div>
-              <p>የተመረጡ የስጋ ምግቦች</p>
-            </div>
-            <div className="menu-layout">
-              <div className="food-stack" aria-label="የፍስክ ምግቦች ፎቶዎች">
-                {meatImages.map((src, i) => (
-                  <div className={`food-tile tile-${i + 1} reveal`} data-reveal key={src + i}>
-                    <img src={src} alt={`የፍስክ ምግብ ${i + 1}`} loading="lazy"/>
-                    <span>ጉቸል ማዕድ · {String(i + 1).padStart(2, '0')}</span>
-                  </div>
-                ))}
-              </div>
-              <div className="menu-list">{renderItems(meatMenu, 0)}</div>
-            </div>
-          </div>
-        ) : (
-          <div key="tab-fasting" className={`menu-category fasting-category${tabAnimationClass}`} role="tabpanel">
-            <div className="category-heading reveal" data-reveal>
-              <span className="category-number">02 / 02</span>
-              <div><span className="eyebrow dark-eyebrow">በእፅዋት የተሞላ</span><h2>የጾም</h2></div>
-              <p>ቀለምና ጣዕም በአንድ ማዕድ</p>
-            </div>
-            <div className="menu-layout">
-              <div className="food-stack fasting-stack" aria-label="የጾም ምግቦች ፎቶዎች">
-                {fastingImages.map((src, i) => (
-                  <div className={`food-tile tile-${i + 1} reveal`} data-reveal key={src + i}>
-                    <img src={src} alt={`የጾም ምግብ ${i + 1}`} loading="lazy"/>
-                    <span>ጉቸል ማዕድ · {String(i + 5).padStart(2, '0')}</span>
-                  </div>
-                ))}
-              </div>
-              <div className="menu-list">{renderItems(fastingMenu, 0)}</div>
-            </div>
-          </div>
-        )}
-      </div>
-
-      <div className="menu-cta"><span>የሚወዱትን ይምረጡ</span><a href={DEFAULT_BEU_URL} target="_blank" rel="noreferrer">BEU Delivery ↗</a></div>
-    </section>
-
-    <section className="story-section" id="story"><div className="story-image reveal" data-reveal><img src="/Fisk 2.png" alt="በጋራ የሚቀርብ የኢትዮጵያ ምግብ" loading="lazy"/><span>ከእኛ ጓዳ ወደ እርስዎ ማዕድ</span></div><div className="story-copy reveal" data-reveal><span className="eyebrow">የጉቸል ታሪክ</span><h2>ታታሪ እጆች።<br/><em>ሙሉ ልብ።</em></h2><p>በባህላችን «ጉቸል» ማለት ታታሪ፣ ብርቱ እና ለሥራው የማይታክት ማለት ነው። ይህ ስም የተወለደው ሌሊቱን ሙሉ ሳይሰለቹ፣ ቀኑን ሙሉ ሳይደክሙ፣ ለቤተሰብና ለእንግዳ ምርጡን ለማቅረብ ከሚተጉ እናቶችና አባቶች መንፈስ ነው። እውነተኛ የኢትዮጵያ ምግብ ትዕግሥትን፣ ብርታትን እና ሙሉ ልብን ይጠይቃል።</p><p>በጉቸል ማዕድ ጓዳ ውስጥ እያንዳንዱ ምግብ የትጋት ውጤት ነው። ቅመማ ቅመሙ በጥንቃቄ ይዘጋጃል፤ ሽንኩርቱ እስኪበስልና ጣዕሙን እስኪሰጥ ድረስ በእርጋታ ይቁላላል። እንጀራችንም ሆነ ወጣችን «እንግዳዬ ምርጡን ይብላ» በሚል የጉቸልነት መንፈስ ይሰናዳል።</p><p>ከመጀመሪያው ሰላምታ እስከ መጨረሻው የቡና ሥነ-ሥርዓት ድረስ፣ እያንዳንዱ እንግዳ ክብርና ፍቅር እንዲሰማው ሳንታክት እንተጋለን።</p><strong>ጉቸል ማዕድ — በትጋት የተሰራ፣ በፍቅር የቀረበ!</strong></div></section>
-
-    <section className="reviews-section" id="reviews">
-      <div className="reviews-header reveal" data-reveal>
-        <span className="eyebrow">የእንግዶቻችን ድምፅ</span>
-        <h2>አስተያየት ይስጡ።<br/><em>ጣዕሙን ያጋሩ።</em></h2>
-      </div>
-      <div className="reviews-layout">
-        <form className="review-form reveal" data-reveal onSubmit={handleReviewSubmit}>
-          <label>
-            <span>ስምዎ / Your Name</span>
-            <input
-              type="text"
-              value={reviewerName}
-              onChange={(e) => setReviewerName(e.target.value)}
-              placeholder="ስምዎን ያስገቡ..."
-              required
-              maxLength={60}
-            />
-          </label>
-          <label>
-            <span>አስተያየትዎ / Your Review</span>
-            <textarea
-              rows={4}
-              value={reviewText}
-              onChange={(e) => setReviewText(e.target.value)}
-              placeholder="ስለ ምግባችን እና አገልግሎታችን ያሎትን አስተያየት ይጻፉ..."
-              required
-              maxLength={500}
-            />
-          </label>
-          <button type="submit" disabled={submittingReview}>
-            {submittingReview ? 'በመላክ ላይ...' : 'አስተያየት ይላኩ ↗'}
-          </button>
-          {reviewStatus && <p className="review-status">{reviewStatus}</p>}
-        </form>
-
-        <div className="reviews-list reveal" data-reveal>
-          {reviews.length === 0 ? (
-            <p className="reviews-empty">የመጀመሪያውን አስተያየት ይጻፉ — ሃሳብዎን መስማት እንወዳለን!</p>
-          ) : (
-            reviews.map((item) => {
-              const isOwner = Boolean(ownedReviewTokens[item.id])
-              const isEditing = editingReviewId === item.id
-              const isConfirmingDelete = confirmDeleteId === item.id
-              const isBusy = busyReviewId === item.id
-
-              return (
-                <article className="review-card" key={item.id}>
-                  {isEditing ? (
-                    <form className="review-edit-form" onSubmit={(e) => handleSaveEdit(e, item.id)}>
-                      <input
-                        type="text"
-                        value={editName}
-                        onChange={(e) => setEditName(e.target.value)}
-                        placeholder="ስምዎ..."
-                        required
-                        maxLength={60}
-                        disabled={isBusy}
-                      />
-                      <textarea
-                        rows={3}
-                        value={editText}
-                        onChange={(e) => setEditText(e.target.value)}
-                        placeholder="አስተያየትዎ..."
-                        required
-                        maxLength={500}
-                        disabled={isBusy}
-                      />
-                      <div className="review-edit-actions">
-                        <button type="submit" className="review-action-btn is-primary" disabled={isBusy}>
-                          {isBusy ? 'በማስቀመጥ ላይ...' : 'አስቀምጥ'}
-                        </button>
-                        <button type="button" className="review-action-btn" onClick={cancelEditingReview} disabled={isBusy}>
-                          ተው
-                        </button>
-                      </div>
-                    </form>
-                  ) : (
-                    <>
-                      <p className="review-body">“{item.review}”</p>
-                      <div className="review-meta">
-                        <div className="review-meta-author">
-                          <strong>{item.name}</strong>
-                          <span>#{String(item.index).padStart(2, '0')}</span>
-                        </div>
-
-                        {isOwner && (
-                          <div className="review-actions">
-                            {isConfirmingDelete ? (
-                              <>
-                                <span className="review-delete-prompt">ይሰረዝ?</span>
-                                <button
-                                  type="button"
-                                  className="review-action-btn is-danger"
-                                  onClick={() => handleDeleteReview(item.id)}
-                                  disabled={isBusy}
-                                >
-                                  {isBusy ? 'በመሰረዝ ላይ...' : 'አዎ፣ ሰርዝ'}
-                                </button>
-                                <button
-                                  type="button"
-                                  className="review-action-btn"
-                                  onClick={() => setConfirmDeleteId(null)}
-                                  disabled={isBusy}
-                                >
-                                  ተው
-                                </button>
-                              </>
-                            ) : (
-                              <>
-                                <button
-                                  type="button"
-                                  className="review-action-btn"
-                                  onClick={() => startEditingReview(item)}
-                                  disabled={Boolean(busyReviewId)}
-                                >
-                                  አስተካክል
-                                </button>
-                                <button
-                                  type="button"
-                                  className="review-action-btn is-danger"
-                                  onClick={() => {
-                                    cancelEditingReview()
-                                    setConfirmDeleteId(item.id)
-                                  }}
-                                  disabled={Boolean(busyReviewId)}
-                                >
-                                  ሰርዝ
-                                </button>
-                              </>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    </>
-                  )}
-                </article>
-              )
-            })
-          )}
+  return (
+    <main>
+      <div className="ambient-backdrop" aria-hidden="true" />
+      <div className="floating-food-icons" aria-hidden="true">
+        <div className="floating-food-icons-layer">
+          {floatingIcons.map((icon, i) => (
+            <span
+              className="floating-food-icon"
+              key={i}
+              style={{
+                top: icon.top,
+                left: icon.left,
+                animationDuration: `${icon.duration}s`,
+                animationDelay: `${icon.delay}s`,
+              }}
+            >
+              <FoodIcon type={icon.type} size={icon.size} />
+            </span>
+          ))}
         </div>
       </div>
-    </section>
-
-    <section className="contact-section" id="contact">
-      <div className="contact-top reveal" data-reveal>
-        <span className="eyebrow">የእኛ በር ክፍት ነው</span>
-        <h2>እንገናኝ።<br/><em>ማዕዳችን ይጠብቃል።</em></h2>
+      <div className="site-frame site-frame-left" aria-hidden="true">
+        <div ref={frameLeftRef} className="site-frame-inner" />
       </div>
-      <div className="contact-card reveal" data-reveal>
-        <div>
-          <span className="eyebrow dark-eyebrow">አድራሻ</span>
-          <p>ሰሚት ሳፋሪ ፍየል ቤት<br/>ከዋና ጁስ ጀርባ</p>
+      <div className="site-frame site-frame-right" aria-hidden="true">
+        <div ref={frameRightRef} className="site-frame-inner" />
+      </div>
+      <div className="site-frame-mobile site-frame-top" aria-hidden="true" />
+      <div className="site-frame-mobile site-frame-bottom" aria-hidden="true" />
+      <div className="site-vignette" aria-hidden="true" />
+      <div className="custom-scroll-track" aria-hidden="true" onClick={handleTrackClick}>
+        <div
+          className={`custom-scroll-thumb${isDraggingThumb ? ' is-dragging' : ''}`}
+          onPointerDown={handleThumbPointerDown}
+          onPointerMove={handleThumbPointerMove}
+          onPointerUp={handleThumbPointerUp}
+          onPointerCancel={handleThumbPointerUp}
+        />
+      </div>
+
+      <header className={`site-header${logoDocked ? ' is-scrolled' : ''}`}>
+        <div className="header-brand-space" aria-hidden="true" />
+        <button
+          className="menu-toggle"
+          aria-label={mobileNav ? 'ዝጋ' : 'ማስፈንጠሪያዎች'}
+          aria-expanded={mobileNav && logoDocked}
+          aria-controls="site-navigation"
+          onClick={() => setMobileNav(!mobileNav)}
+        >
+          {mobileNav ? 'ዝጋ' : 'ማስፈንጠሪያዎች'}
+        </button>
+        <nav id="site-navigation" className={mobileNav && logoDocked ? 'nav-open' : ''}>
+          <a href="#story" onClick={() => setMobileNav(false)}>
+            ስለ እኛ
+          </a>
+          <a href="#reviews" onClick={() => setMobileNav(false)}>
+            አስተያየቶች
+          </a>
+          <a href="#contact" onClick={() => setMobileNav(false)}>
+            አድራሻ
+          </a>
           <a
-            className="maps-button"
-            href="https://www.google.com/maps/place/Guchel+ma%E2%80%99ed/@9.0107274,38.8504039,755m/data=!3m2!1e3!4b1!4m6!3m5!1s0x164b9b004b6860c9:0x4249889eaf84c18f!8m2!3d9.0107221!4d38.8529788!16s%2Fg%2F11yltt14gy?entry=ttu&g_ep=EgoyMDI2MTEyMy4wIKXMDSoASAFQAw%3D%3D"
+            className="nav-order"
+            href={DEFAULT_BEU_URL}
             target="_blank"
             rel="noreferrer"
+            onClick={() => trackEvent('order_beu', null, 'general')}
           >
-            Maps ↗
+            ይዘዙ ↗
+          </a>
+        </nav>
+      </header>
+
+      <img
+        ref={logoRef}
+        className={`hero-logo${logoDocked ? ' logo-docked' : ''}`}
+        src="/Mlog.png"
+        alt="ጉቸል ማዕድ"
+        onAnimationEnd={() => setHeroLogoVisible(true)}
+      />
+
+      <section ref={heroSectionRef} className="hero" id="home" aria-label="ጉቸል ማዕድ እንኳን ደህና መጡ">
+        {heroVideoSrc && (
+          <video
+            key={heroVideoSrc}
+            ref={heroVideoRef}
+            className={`hero-video${heroLogoVisible ? ' video-dimmed' : ''}${videoEnded ? ' video-ended' : ''}`}
+            src={heroVideoSrc}
+            autoPlay
+            muted
+            playsInline
+            preload="auto"
+            disableRemotePlayback
+            onCanPlay={(event) => event.currentTarget.classList.add('video-ready')}
+            onEnded={() => setVideoEnded(true)}
+          />
+        )}
+        <div className={`hero-shade${heroLogoVisible || videoEnded ? ' is-dimmed' : ''}`} />
+        <span className="eyebrow hero-eyebrow">ምግብ፣ ባህል፣ ቤት</span>
+        <div className="hero-copy">
+          <p>በትጋት የተሰራ፣ በፍቅር የቀረበ</p>
+          <div className="hero-quicklinks">
+            <a className="hero-review-btn" href="#reviews">
+              አስተያየት ይስጡ
+            </a>
+          </div>
+        </div>
+        <div className="hero-meta">
+          <span>ADDIS ABABA · ETHIOPIA</span>
+          <span>01 — 03</span>
+        </div>
+      </section>
+
+      <section className="menu-section" id="menu">
+        <div className="section-intro">
+          <div className="section-intro-left">
+            <div className="section-intro-copy reveal" data-reveal>
+              <h1>የቤት ጣዕም</h1>
+              <p className="section-intro-tagline">Made With Mom!</p>
+            </div>
+            <div className="section-intro-art" data-intro-spin>
+              <img src={fastingImages[0]} alt="የቤት ልዩ የጾም ምግብ" loading="eager" decoding="async" />
+            </div>
+          </div>
+
+          <aside className="newsfeed-panel reveal" data-reveal aria-label="ምን አዲስ?">
+            <div className="newsfeed-header">
+              <h2>ምን አዲስ?</h2>
+            </div>
+
+            {newsLoading ? (
+              <p className="newsfeed-empty">ዜናዎችን በመጫን ላይ...</p>
+            ) : newsPosts.length === 0 ? (
+              <p className="newsfeed-empty">
+                አዳዲስ መረጃዎች፣ ልዩ የእለቱ ምግቦች እና ማስታወቂያዎች እዚህ ይታያሉ።
+              </p>
+            ) : (
+              <div className="newsfeed-list">
+                {newsPosts.map((post) => (
+                  <article className="newsfeed-card" key={post.id}>
+                    {post.image_url && (
+                      <img
+                        className="newsfeed-card-img"
+                        src={post.image_url}
+                        alt={post.title || 'ምን አዲስ?'}
+                        loading="lazy"
+                      />
+                    )}
+                    <div className="newsfeed-card-body">
+                      {post.title && <h3>{post.title}</h3>}
+                      {post.body && <p>{post.body}</p>}
+                      <div className="newsfeed-card-meta">
+                        <span>ጉቸል ማዕድ</span>
+                        <time dateTime={post.created_at}>{formatNewsDate(post.created_at)}</time>
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </aside>
+        </div>
+
+        <div className="menu-tabs-bar" role="tablist" aria-label="የምግብ ምድቦች">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeMenuTab === 'meat'}
+            className={`menu-tab-btn${activeMenuTab === 'meat' ? ' is-active' : ''}`}
+            onClick={() => handleSwitchMenuTab('meat')}
+          >
+            <span>የፍስክ</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeMenuTab === 'fasting'}
+            className={`menu-tab-btn${activeMenuTab === 'fasting' ? ' is-active' : ''}`}
+            onClick={() => handleSwitchMenuTab('fasting')}
+          >
+            <span>የጾም</span>
+          </button>
+        </div>
+
+        <div className="menu-tab-stage">
+          {activeMenuTab === 'meat' ? (
+            <div key="tab-meat" className={`menu-category meat-category${tabAnimationClass}`} role="tabpanel">
+              <div className="category-heading reveal" data-reveal>
+                <span className="category-number">01 / 02</span>
+                <div>
+                  <span className="eyebrow dark-eyebrow">የባህል ማዕድ</span>
+                  <h2>የፍስክ</h2>
+                </div>
+                <p>የተመረጡ የስጋ ምግቦች</p>
+              </div>
+              <div className="menu-layout">
+                <div className="food-stack" aria-label="የፍስክ ምግቦች ፎቶዎች">
+                  {meatImages.map((src, i) => (
+                    <div className={`food-tile tile-${i + 1} reveal`} data-reveal key={src + i}>
+                      <img src={src} alt={`የፍስክ ምግብ ${i + 1}`} loading="lazy" />
+                      <span>ጉቸል ማዕድ · {String(i + 1).padStart(2, '0')}</span>
+                    </div>
+                  ))}
+                </div>
+                <div className="menu-list">{renderItems(meatMenu, 0)}</div>
+              </div>
+            </div>
+          ) : (
+            <div key="tab-fasting" className={`menu-category fasting-category${tabAnimationClass}`} role="tabpanel">
+              <div className="category-heading reveal" data-reveal>
+                <span className="category-number">02 / 02</span>
+                <div>
+                  <span className="eyebrow dark-eyebrow">በእፅዋት የተሞላ</span>
+                  <h2>የጾም</h2>
+                </div>
+                <p>ቀለምና ጣዕም በአንድ ማዕድ</p>
+              </div>
+              <div className="menu-layout">
+                <div className="food-stack fasting-stack" aria-label="የጾም ምግቦች ፎቶዎች">
+                  {fastingImages.map((src, i) => (
+                    <div className={`food-tile tile-${i + 1} reveal`} data-reveal key={src + i}>
+                      <img src={src} alt={`የጾም ምግብ ${i + 1}`} loading="lazy" />
+                      <span>ጉቸል ማዕድ · {String(i + 5).padStart(2, '0')}</span>
+                    </div>
+                  ))}
+                </div>
+                <div className="menu-list">{renderItems(fastingMenu, 0)}</div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="menu-cta">
+          <span>የሚወዱትን ይምረጡ</span>
+          <a
+            href={DEFAULT_BEU_URL}
+            target="_blank"
+            rel="noreferrer"
+            onClick={() => trackEvent('order_beu', null, 'general')}
+          >
+            BEU Delivery ↗
           </a>
         </div>
-        <div>
-          <span className="eyebrow dark-eyebrow">ስልክ</span>
-          <a className="phone-link" href="tel:0965080879"><PhoneIcon /><span>096 508 0879</span></a>
-          <a className="phone-link" href="tel:0978760303"><PhoneIcon /><span>097 876 0303</span></a>
+      </section>
+
+      <section className="story-section" id="story">
+        <div className="story-image reveal" data-reveal>
+          <img src="/Fisk 2.png" alt="በጋራ የሚቀርብ የኢትዮጵያ ምግብ" loading="lazy" />
+          <span>ከእኛ ጓዳ ወደ እርስዎ ማዕድ</span>
         </div>
-        <a className="contact-order" href={DEFAULT_BEU_URL} target="_blank" rel="noreferrer">በBEU ያዝዙ ↗</a>
-      </div>
-    </section>
-    <footer><a className="footer-brand" href="#home">ጉቸል ማዕድ</a><span>በትጋት የተሰራ፣ በፍቅር የቀረበ</span><a href="#home">ወደ ላይ ↑</a><small>© 2025 GUCHEL MAED · ADDIS ABABA</small></footer>
+        <div className="story-copy reveal" data-reveal>
+          <span className="eyebrow">የጉቸል ታሪክ</span>
+          <h2>
+            ታታሪ እጆች።
+            <br />
+            <em>ሙሉ ልብ።</em>
+          </h2>
+          <p>
+            በባህላችን «ጉቸል» ማለት ታታሪ፣ ብርቱ እና ለሥራው የማይታክት ማለት ነው። ይህ ስም የተወለደው ሌሊቱን ሙሉ ሳይሰለቹ፣ ቀኑን ሙሉ
+            ሳይደክሙ፣ ለቤተሰብና ለእንግዳ ምርጡን ለማቅረብ ከሚተጉ እናቶችና አባቶች መንፈስ ነው። እውነተኛ የኢትዮጵያ ምግብ ትዕግሥትን፣ ብርታትን እና
+            ሙሉ ልብን ይጠይቃል።
+          </p>
+          <p>
+            በጉቸል ማዕድ ጓዳ ውስጥ እያንዳንዱ ምግብ የትጋት ውጤት ነው። ቅመማ ቅመሙ በጥንቃቄ ይዘጋጃል፤ ሽንኩርቱ እስኪበስልና ጣዕሙን እስኪሰጥ ድረስ
+            በእርጋታ ይቁላላል። እንጀራችንም ሆነ ወጣችን «እንግዳዬ ምርጡን ይብላ» በሚል የጉቸልነት መንፈስ ይሰናዳል።
+          </p>
+          <p>
+            ከመጀመሪያው ሰላምታ እስከ መጨረሻው የቡና ሥነ-ሥርዓት ድረስ፣ እያንዳንዱ እንግዳ ክብርና ፍቅር እንዲሰማው ሳንታክት እንተጋለን።
+          </p>
+          <strong>ጉቸል ማዕድ — በትጋት የተሰራ፣ በፍቅር የቀረበ!</strong>
+        </div>
+      </section>
 
-    {hoveredDish && !selected && (
-      <div
-        className="dish-hover-preview"
-        aria-hidden="true"
-        style={{ transform: `translate3d(${hoveredDish.x}px, ${hoveredDish.y}px, 0)` }}
-      >
-        <img src={hoveredDish.src} alt="" />
-      </div>
-    )}
+      <section className="reviews-section" id="reviews">
+        <div className="reviews-header reveal" data-reveal>
+          <span className="eyebrow">የእንግዶቻችን ድምፅ</span>
+          <h2>
+            አስተያየት ይስጡ።
+            <br />
+            <em>ጣዕሙን ያጋሩ።</em>
+          </h2>
+        </div>
+        <div className="reviews-layout">
+          <form className="review-form reveal" data-reveal onSubmit={handleReviewSubmit}>
+            <label>
+              <span>ስምዎ / Your Name</span>
+              <input
+                type="text"
+                value={reviewerName}
+                onChange={(e) => setReviewerName(e.target.value)}
+                placeholder="ስምዎን ያስገቡ..."
+                required
+                maxLength={60}
+              />
+            </label>
+            <label>
+              <span>አስተያየትዎ / Your Review</span>
+              <textarea
+                rows={4}
+                value={reviewText}
+                onChange={(e) => setReviewText(e.target.value)}
+                placeholder="ስለ ምግባችን እና አገልግሎታችን ያሎትን አስተያየት ይጻፉ..."
+                required
+                maxLength={500}
+              />
+            </label>
+            <button type="submit" disabled={submittingReview}>
+              {submittingReview ? 'በመላክ ላይ...' : 'አስተያየት ይላኩ ↗'}
+            </button>
+            {reviewStatus && <p className="review-status">{reviewStatus}</p>}
+          </form>
 
-    {selected && (
-      <div className="dish-overlay" role="dialog" aria-modal="true" aria-label={`${selected.name} ለማዘዝ`} onClick={() => setSelected(null)}>
-        <button className="overlay-close" aria-label="ዝጋ" onClick={() => setSelected(null)}>×</button>
-        <div className="dish-preview" onClick={(event) => event.stopPropagation()}>
-          <img src={selected.image} alt={`${selected.name} ምግብ`}/>
-          <div className="preview-content">
-            <span className="eyebrow">ከጉቸል ማዕድ ጓዳ</span>
-            <h2>{selected.name}</h2>
-            {selected.price && <p className="preview-price">{selected.price}</p>}
-            <span className="preview-rule"/>
+          <div className="reviews-list reveal" data-reveal>
+            {reviews.length === 0 ? (
+              <p className="reviews-empty">የመጀመሪያውን አስተያየት ይጻፉ — ሃሳብዎን መስማት እንወዳለን!</p>
+            ) : (
+              reviews.map((item) => {
+                const isOwner = Boolean(ownedReviewTokens[item.id])
+                const isEditing = editingReviewId === item.id
+                const isConfirmingDelete = confirmDeleteId === item.id
+                const isBusy = busyReviewId === item.id
 
-            {deliveryCheck.status === 'checking' && (
-              <div className="delivery-notice is-checking">
-                አካባቢዎን በማረጋገጥ ላይ...
-              </div>
+                return (
+                  <article className="review-card" key={item.id}>
+                    {isEditing ? (
+                      <form className="review-edit-form" onSubmit={(e) => handleSaveEdit(e, item.id)}>
+                        <input
+                          type="text"
+                          value={editName}
+                          onChange={(e) => setEditName(e.target.value)}
+                          placeholder="ስምዎ..."
+                          required
+                          maxLength={60}
+                          disabled={isBusy}
+                        />
+                        <textarea
+                          rows={3}
+                          value={editText}
+                          onChange={(e) => setEditText(e.target.value)}
+                          placeholder="አስተያየትዎ..."
+                          required
+                          maxLength={500}
+                          disabled={isBusy}
+                        />
+                        <div className="review-edit-actions">
+                          <button type="submit" className="review-action-btn is-primary" disabled={isBusy}>
+                            {isBusy ? 'በማስቀመጥ ላይ...' : 'አስቀምጥ'}
+                          </button>
+                          <button type="button" className="review-action-btn" onClick={cancelEditingReview} disabled={isBusy}>
+                            ተው
+                          </button>
+                        </div>
+                      </form>
+                    ) : (
+                      <>
+                        <p className="review-body">“{item.review}”</p>
+                        <div className="review-meta">
+                          <div className="review-meta-author">
+                            <strong>{item.name}</strong>
+                            <span>#{String(item.index).padStart(2, '0')}</span>
+                          </div>
+
+                          {isOwner && (
+                            <div className="review-actions">
+                              {isConfirmingDelete ? (
+                                <>
+                                  <span className="review-delete-prompt">ይሰረዝ?</span>
+                                  <button
+                                    type="button"
+                                    className="review-action-btn is-danger"
+                                    onClick={() => handleDeleteReview(item.id)}
+                                    disabled={isBusy}
+                                  >
+                                    {isBusy ? 'በመሰረዝ ላይ...' : 'አዎ፣ ሰርዝ'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="review-action-btn"
+                                    onClick={() => setConfirmDeleteId(null)}
+                                    disabled={isBusy}
+                                  >
+                                    ተው
+                                  </button>
+                                </>
+                              ) : (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="review-action-btn"
+                                    onClick={() => startEditingReview(item)}
+                                    disabled={Boolean(busyReviewId)}
+                                  >
+                                    አስተካክል
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="review-action-btn is-danger"
+                                    onClick={() => {
+                                      cancelEditingReview()
+                                      setConfirmDeleteId(item.id)
+                                    }}
+                                    disabled={Boolean(busyReviewId)}
+                                  >
+                                    ሰርዝ
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </article>
+                )
+              })
             )}
+          </div>
+        </div>
+      </section>
 
-            {deliveryCheck.status === 'within' && (
-              <div className="delivery-notice is-within">
-                በ2 ኪ.ሜ የማድረስ ክልላችን ውስጥ ነዎት ({deliveryCheck.distanceKm.toFixed(1)} ኪ.ሜ) — በቀጥታ ደውለው ወይም በBEU ማዘዝ ይችላሉ።
-              </div>
-            )}
+      <section className="contact-section" id="contact">
+        <div className="contact-top reveal" data-reveal>
+          <span className="eyebrow">የእኛ በር ክፍት ነው</span>
+          <h2>
+            እንገናኝ።
+            <br />
+            <em>ማዕዳችን ይጠብቃል።</em>
+          </h2>
+        </div>
+        <div className="contact-card reveal" data-reveal>
+          <div>
+            <span className="eyebrow dark-eyebrow">አድራሻ</span>
+            <p>
+              ሰሚት ሳፋሪ ፍየል ቤት
+              <br />
+              ከዋና ጁስ ጀርባ
+            </p>
+            <a
+              className="maps-button"
+              href="https://www.google.com/maps/place/Guchel+ma%E2%80%99ed/@9.0107274,38.8504039,755m/data=!3m2!1e3!4b1!4m6!3m5!1s0x164b9b004b6860c9:0x4249889eaf84c18f!8m2!3d9.0107221!4d38.8529788!16s%2Fg%2F11yltt14gy?entry=ttu&g_ep=EgoyMDI2MTEyMy4wIKXMDSoASAFQAw%3D%3D"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Maps ↗
+            </a>
+          </div>
+          <div>
+            <span className="eyebrow dark-eyebrow">ስልክ</span>
+            <a
+              className="phone-link"
+              href="tel:0965080879"
+              onClick={() => trackEvent('order_call', null, 'general')}
+            >
+              <PhoneIcon />
+              <span>096 508 0879</span>
+            </a>
+            <a
+              className="phone-link"
+              href="tel:0978760303"
+              onClick={() => trackEvent('order_call', null, 'general')}
+            >
+              <PhoneIcon />
+              <span>097 876 0303</span>
+            </a>
+          </div>
+          <a
+            className="contact-order"
+            href={DEFAULT_BEU_URL}
+            target="_blank"
+            rel="noreferrer"
+            onClick={() => trackEvent('order_beu', null, 'general')}
+          >
+            በBEU ያዝዙ ↗
+          </a>
+        </div>
+      </section>
 
-            {deliveryCheck.status === 'outside' && (
-              <div className="delivery-notice is-outside">
-                <strong>ለጊዜው ወደ አካባቢዎ የማድረስ አገልግሎት አልጀመርንም</strong>
-                <span>ከጉቸል ማዕድ {deliveryCheck.distanceKm.toFixed(1)} ኪ.ሜ ርቀት ላይ ነዎት — እባክዎ በምትኩ በBEU Delivery ይዘዙ።</span>
-              </div>
-            )}
+      <footer>
+        <a className="footer-brand" href="#home">
+          ጉቸል ማዕድ
+        </a>
+        <span>በትጋት የተሰራ፣ በፍቅር የቀረበ</span>
+        <a href="#home">ወደ ላይ ↑</a>
+        <small>© 2025 GUCHEL MAED · ADDIS ABABA</small>
+      </footer>
 
-            {(deliveryCheck.status === 'denied' || deliveryCheck.status === 'unsupported') && (
-              <div className="delivery-notice is-denied">
-                <span>የቀጥታ ማድረስ አገልግሎትን ለማሳለጥ የLocation ፈቃድ ይስጡ ወይም በBEU ይዘዙ።</span>
-                {deliveryCheck.status === 'denied' && (
-                  <button type="button" className="retry-location-btn" onClick={() => checkDeliveryRadius(true)}>
-                    አካባቢዬን እንደገና አረጋግጥ
-                  </button>
-                )}
-              </div>
-            )}
+      {hoveredDish && !selected && (
+        <div
+          className={`dish-hover-preview${hoveredDish.item.thumbnail_url ? ' has-photo' : ''}`}
+          aria-hidden="true"
+          style={{ transform: `translate3d(${hoveredDish.x}px, ${hoveredDish.y}px, 0)` }}
+        >
+          {hoveredDish.item.thumbnail_url ? (
+            <img
+              className="dish-hover-img"
+              src={hoveredDish.item.thumbnail_url}
+              alt=""
+            />
+          ) : (
+            <PlatePlaceholderIcon className="dish-hover-svg" />
+          )}
+        </div>
+      )}
 
-            <div className="order-options">
-              {deliveryCheck.status !== 'outside' && (
-                <a href="tel:0965080879">ለመደወል</a>
+      {selected && (
+        <div
+          className="dish-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${selected.name} ለማዘዝ`}
+          onClick={() => setSelected(null)}
+        >
+          <button className="overlay-close" aria-label="ዝጋ" onClick={() => setSelected(null)}>
+            ×
+          </button>
+          <div className="dish-preview" onClick={(event) => event.stopPropagation()}>
+            <div
+              className={`dish-preview-placeholder${selected.thumbnail_url ? ' has-photo' : ''}`}
+              aria-hidden={!selected.thumbnail_url}
+            >
+              {selected.thumbnail_url ? (
+                <img
+                  className="dish-modal-img"
+                  src={selected.thumbnail_url}
+                  alt={selected.name}
+                />
+              ) : (
+                <PlatePlaceholderIcon className="dish-modal-svg" />
               )}
-              <a
-                className={deliveryCheck.status === 'outside' ? 'beu-suggested-btn' : undefined}
-                href={selected.beuUrl}
-                target="_blank"
-                rel="noreferrer"
-              >
-                BEU Delivery ↗
-              </a>
+            </div>
+            <div className="preview-content">
+              <span className="eyebrow">ከጉቸል ማዕድ ጓዳ</span>
+              <h2>{selected.name}</h2>
+              {selected.price && <p className="preview-price">{selected.price}</p>}
+              <span className="preview-rule" />
+
+              {deliveryCheck.status === 'checking' && (
+                <div className="delivery-notice is-checking">አካባቢዎን በማረጋገጥ ላይ...</div>
+              )}
+
+              {deliveryCheck.status === 'within' && (
+                <div className="delivery-notice is-within">
+                  በ2 ኪ.ሜ የማድረስ ክልላችን ውስጥ ነዎት ({deliveryCheck.distanceKm.toFixed(1)} ኪ.ሜ) — በቀጥታ ደውለው ወይም በBEU
+                  ማዘዝ ይችላሉ።
+                </div>
+              )}
+
+              {deliveryCheck.status === 'outside' && (
+                <div className="delivery-notice is-outside">
+                  <strong>ለጊዜው ወደ አካባቢዎ የማድረስ አገልግሎት አልጀመርንም</strong>
+                  <span>
+                    ከጉቸል ማዕድ {deliveryCheck.distanceKm.toFixed(1)} ኪ.ሜ ርቀት ላይ ነዎት — እባክዎ በምትኩ በBEU Delivery
+                    ይዘዙ።
+                  </span>
+                </div>
+              )}
+
+              {(deliveryCheck.status === 'denied' || deliveryCheck.status === 'unsupported') && (
+                <div className="delivery-notice is-denied">
+                  <span>የቀጥታ ማድረስ አገልግሎትን ለማሳለጥ የLocation ፈቃድ ይስጡ ወይም በBEU ይዘዙ።</span>
+                  {deliveryCheck.status === 'denied' && (
+                    <button type="button" className="retry-location-btn" onClick={() => checkDeliveryRadius(true)}>
+                      አካባቢዬን እንደገና አረጋግጥ
+                    </button>
+                  )}
+                </div>
+              )}
+
+              <div className="order-options">
+                {deliveryCheck.status !== 'outside' && (
+                  <a
+                    href="tel:0965080879"
+                    onClick={() => trackEvent('order_call', selected.name, selected.category)}
+                  >
+                    ለመደወል
+                  </a>
+                )}
+                <a
+                  className={deliveryCheck.status === 'outside' ? 'beu-suggested-btn' : undefined}
+                  href={selected.beu_url || DEFAULT_BEU_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={() => trackEvent('order_beu', selected.name, selected.category)}
+                >
+                  BEU Delivery ↗
+                </a>
+              </div>
             </div>
           </div>
         </div>
-      </div>
-    )}
-  </main>
+      )}
+    </main>
+  )
 }
