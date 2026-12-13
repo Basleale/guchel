@@ -35,6 +35,7 @@ type MenuItem = {
   price: string
   beu_url: string
   beu_available: boolean
+  is_available: boolean
   thumbnail_url: string | null
   sort_order: number
   created_at: string
@@ -157,7 +158,7 @@ export default function AlekaPage() {
   const [activeTab, setActiveTab] = useState<DashboardTab>('newsfeed')
   const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
 
-  // Site settings (Download button visibility toggles)
+  // Site settings (Download button visibility toggles — default false to prevent flash)
   const [siteSettings, setSiteSettings] = useState<SiteSettings>({
     show_public_download: false,
     show_admin_download: false,
@@ -182,24 +183,27 @@ export default function AlekaPage() {
   const [editPostPreview, setEditPostPreview] = useState<string | null>(null)
   const [editRemoveImage, setEditRemoveImage] = useState(false)
 
-  // Menu state (with per-dish thumbnail upload & BEU availability toggle)
+  // Menu state (with per-dish thumbnail upload, Availability & BEU toggles)
   const [menuItems, setMenuItems] = useState<MenuItem[]>([])
   const [menuLoading, setMenuLoading] = useState(false)
   const [menuCategoryFilter, setMenuCategoryFilter] = useState<'meat' | 'fasting'>('meat')
   const [newDishCategory, setNewDishCategory] = useState<'meat' | 'fasting'>('meat')
   const [newDishName, setNewDishName] = useState('')
   const [newDishPrice, setNewDishPrice] = useState('')
+  const [newDishAvailable, setNewDishAvailable] = useState(true)
   const [newDishBeuAvailable, setNewDishBeuAvailable] = useState(true)
   const [newDishBeuUrl, setNewDishBeuUrl] = useState('')
   const [newDishFile, setNewDishFile] = useState<File | null>(null)
   const [newDishPreview, setNewDishPreview] = useState<string | null>(null)
   const newDishFileInputRef = useRef<HTMLInputElement | null>(null)
   const [menuBusy, setMenuBusy] = useState(false)
+  const [availabilityBusyId, setAvailabilityBusyId] = useState<string | null>(null)
 
   const [editingDishId, setEditingDishId] = useState<string | null>(null)
   const [editDishCategory, setEditDishCategory] = useState<'meat' | 'fasting'>('meat')
   const [editDishName, setEditDishName] = useState('')
   const [editDishPrice, setEditDishPrice] = useState('')
+  const [editDishAvailable, setEditDishAvailable] = useState(true)
   const [editDishBeuAvailable, setEditDishBeuAvailable] = useState(true)
   const [editDishBeuUrl, setEditDishBeuUrl] = useState('')
   const [editDishFile, setEditDishFile] = useState<File | null>(null)
@@ -269,7 +273,7 @@ export default function AlekaPage() {
   const loadMenu = useCallback(async (silent = false) => {
     if (!silent) setMenuLoading(true)
     try {
-      const res = await fetch('/api/menu', { cache: 'no-store' })
+      const res = await fetch('/api/menu?includeUnavailable=1', { cache: 'no-store' })
       const data = await res.json().catch(() => null)
       if (res.ok && Array.isArray(data?.items)) {
         setMenuItems(data.items)
@@ -351,7 +355,6 @@ export default function AlekaPage() {
   )
 
   useEffect(() => {
-    loadSettings()
     fetch('/api/aleka/auth', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : { authenticated: false, user: null }))
       .then((data) => {
@@ -362,7 +365,7 @@ export default function AlekaPage() {
       })
       .catch(() => {})
       .finally(() => setAuthLoading(false))
-  }, [loadSettings])
+  }, [])
 
   useEffect(() => {
     if (!user) return
@@ -673,7 +676,7 @@ export default function AlekaPage() {
     }
   }
 
-  // --- Menu Handlers (with Thumbnail Upload + BEU Availability Checkbox) ---
+  // --- Menu Handlers (with Thumbnail Upload + Availability + BEU Checkboxes) ---
   const handleAddDish = async (event: React.FormEvent) => {
     event.preventDefault()
     if (menuBusy) return
@@ -684,6 +687,7 @@ export default function AlekaPage() {
       formData.append('category', newDishCategory)
       formData.append('name', newDishName)
       formData.append('price', newDishPrice)
+      formData.append('is_available', String(newDishAvailable))
       formData.append('beu_available', String(newDishBeuAvailable))
       formData.append('beu_url', newDishBeuUrl.trim() || DEFAULT_BEU_URL)
       if (newDishFile) {
@@ -700,6 +704,7 @@ export default function AlekaPage() {
         setMenuCategoryFilter(newDishCategory)
         setNewDishName('')
         setNewDishPrice('')
+        setNewDishAvailable(true)
         setNewDishBeuAvailable(true)
         setNewDishBeuUrl('')
         setNewDishFile(null)
@@ -715,11 +720,48 @@ export default function AlekaPage() {
     }
   }
 
+  const handleToggleDishAvailability = async (item: MenuItem, nextAvailable: boolean) => {
+    if (availabilityBusyId) return
+    const previous = menuItems
+    setAvailabilityBusyId(item.id)
+    setMenuItems((prev) =>
+      prev.map((d) => (d.id === item.id ? { ...d, is_available: nextAvailable } : d))
+    )
+    setBanner(null)
+
+    try {
+      const res = await fetch('/api/menu', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: item.id, is_available: nextAvailable }),
+      })
+      const data = await res.json().catch(() => null)
+      if (res.ok && Array.isArray(data?.items)) {
+        setMenuItems(data.items)
+        notify(
+          'ok',
+          nextAvailable
+            ? `"${item.name}" is now available on the public menu.`
+            : `"${item.name}" is now hidden from the public menu.`
+        )
+      } else {
+        setMenuItems(previous)
+        notify('err', data?.error || 'Could not update dish availability.')
+      }
+    } catch {
+      setMenuItems(previous)
+      notify('err', 'Network error while updating dish availability.')
+    } finally {
+      setAvailabilityBusyId(null)
+    }
+  }
+
   const startEditDish = (item: MenuItem) => {
     setEditingDishId(item.id)
     setEditDishCategory(item.category)
     setEditDishName(item.name)
     setEditDishPrice(item.price)
+    setEditDishAvailable(item.is_available !== false)
     setEditDishBeuAvailable(item.beu_available !== false)
     setEditDishBeuUrl(item.beu_url)
     setEditDishFile(null)
@@ -743,6 +785,7 @@ export default function AlekaPage() {
       formData.append('category', editDishCategory)
       formData.append('name', editDishName)
       formData.append('price', editDishPrice)
+      formData.append('is_available', String(editDishAvailable))
       formData.append('beu_available', String(editDishBeuAvailable))
       formData.append('beu_url', editDishBeuUrl.trim() || DEFAULT_BEU_URL)
       if (editDishFile) {
@@ -936,10 +979,6 @@ export default function AlekaPage() {
             </button>
 
             <div className="aleka-login-footer">
-              <PwaInstallButton
-                variant="admin"
-                visible={siteSettings.show_admin_download}
-              />
               <a className="aleka-back-link" href="/">
                 ← Back to Public Site
               </a>
@@ -1064,7 +1103,7 @@ export default function AlekaPage() {
                   <h3>App Download Button Visibility</h3>
                   <p className="aleka-muted">
                     Show or hide the animated Download button independently on the Public site and
-                    Admin portal.
+                    Admin dashboard.
                   </p>
                 </div>
               </div>
@@ -1103,7 +1142,7 @@ export default function AlekaPage() {
                   </span>
                   <small className="aleka-checkbox-hint">
                     {siteSettings.show_admin_download
-                      ? 'Visible on /aleka login & dashboard'
+                      ? 'Visible on /aleka dashboard after sign-in'
                       : 'Hidden from /aleka'}
                   </small>
                 </label>
@@ -1483,8 +1522,8 @@ export default function AlekaPage() {
               <form className="aleka-panel aleka-form" onSubmit={handleAddDish}>
                 <h2>Add New Dish</h2>
                 <p className="aleka-muted">
-                  Toggle BEU availability per dish and upload a thumbnail for hover, mobile rows, and
-                  the order popup.
+                  Toggle Availability or BEU per dish and upload a thumbnail for hover, mobile rows,
+                  and the order popup.
                 </p>
 
                 <label className="aleka-field">
@@ -1521,6 +1560,22 @@ export default function AlekaPage() {
                     maxLength={40}
                   />
                 </label>
+
+                <div className="aleka-checkbox-row">
+                  <label className="aleka-checkbox-label">
+                    <input
+                      type="checkbox"
+                      checked={newDishAvailable}
+                      onChange={(e) => setNewDishAvailable(e.target.checked)}
+                    />
+                    <span>Available</span>
+                  </label>
+                  <small className="aleka-checkbox-hint">
+                    {newDishAvailable
+                      ? 'Visible on the public menu.'
+                      : 'Hidden from the public menu until re-checked.'}
+                  </small>
+                </div>
 
                 <div className="aleka-checkbox-row">
                   <label className="aleka-checkbox-label">
@@ -1611,8 +1666,12 @@ export default function AlekaPage() {
                     {filteredMenu.map((item) => {
                       const isEditing = editingDishId === item.id
                       const beuOn = item.beu_available !== false
+                      const isAvailable = item.is_available !== false
                       return (
-                        <div className="aleka-item-card" key={item.id}>
+                        <div
+                          className={`aleka-item-card${!isAvailable ? ' is-muted' : ''}`}
+                          key={item.id}
+                        >
                           {isEditing ? (
                             <form
                               className="aleka-form"
@@ -1651,6 +1710,22 @@ export default function AlekaPage() {
                                   required
                                 />
                               </label>
+
+                              <div className="aleka-checkbox-row">
+                                <label className="aleka-checkbox-label">
+                                  <input
+                                    type="checkbox"
+                                    checked={editDishAvailable}
+                                    onChange={(e) => setEditDishAvailable(e.target.checked)}
+                                  />
+                                  <span>Available</span>
+                                </label>
+                                <small className="aleka-checkbox-hint">
+                                  {editDishAvailable
+                                    ? 'Visible on the public menu'
+                                    : 'Hidden from public menu (restores in original spot)'}
+                                </small>
+                              </div>
 
                               <div className="aleka-checkbox-row">
                                 <label className="aleka-checkbox-label">
@@ -1780,6 +1855,17 @@ export default function AlekaPage() {
                                 <p className="aleka-muted">Free Delivery only (BEU button hidden)</p>
                               )}
                               <div className="aleka-row-actions">
+                                <label className="aleka-checkbox-label">
+                                  <input
+                                    type="checkbox"
+                                    checked={isAvailable}
+                                    disabled={availabilityBusyId === item.id}
+                                    onChange={(e) =>
+                                      handleToggleDishAvailability(item, e.target.checked)
+                                    }
+                                  />
+                                  <span>{isAvailable ? 'Available' : 'Unavailable (Hidden)'}</span>
+                                </label>
                                 <button
                                   type="button"
                                   className="aleka-btn"
@@ -1891,8 +1977,9 @@ export default function AlekaPage() {
               <form className="aleka-panel aleka-form" onSubmit={handleCreateTier2Admin}>
                 <h2>Appoint Tier 2 Admin</h2>
                 <p className="aleka-muted">
-                  Tier 2 admins can manage the Newsfeed, Menu/Prices/Thumbnails/BEU toggles, and
-                  Hide/Unhide reviews. All of their actions are logged in the Tier 2 Activity tab.
+                  Tier 2 admins can manage the Newsfeed, Menu/Prices/Thumbnails/Availability/BEU
+                  toggles, and Hide/Unhide reviews. All of their actions are logged in the Tier 2
+                  Activity tab.
                 </p>
 
                 <label className="aleka-field">

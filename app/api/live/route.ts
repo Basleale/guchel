@@ -1,201 +1,148 @@
 import crypto from 'crypto'
 import { NextRequest, NextResponse } from 'next/server'
-import { getPublicAssetVersions } from '@/lib/public-assets'
-import { getSupabaseAdmin } from '@/lib/supabase'
+import { supabaseAdmin } from '@/lib/supabase-admin'
 
-export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 const DEVICE_COOKIE_NAME = 'guchel_device_id'
-const DEVICE_COOKIE_MAX_AGE = 60 * 60 * 24 * 365 * 5 // 5 years
 
-type DbMenuItem = {
-  id: string
-  category: 'meat' | 'fasting'
-  name: string
-  price: string
-  beu_url: string
-  beu_available: boolean | null
-  thumbnail_url: string | null
-  sort_order: number
-  created_at: string
+// Stable per deployment — only changes when the site is redeployed
+const DEPLOY_BUILD_VERSION =
+  process.env.VERCEL_DEPLOYMENT_ID ||
+  process.env.VERCEL_GIT_COMMIT_SHA ||
+  process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA ||
+  'local-dev-v1'
+
+function sanitizeDeviceId(raw: string | null | undefined): string | null {
+  if (!raw) return null
+  const trimmed = raw.trim()
+  return /^[a-zA-Z0-9_-]{8,128}$/.test(trimmed) ? trimmed : null
 }
 
-type DbNewsfeedPost = {
-  id: string
-  title: string
-  body: string
-  image_url: string | null
-  author: string
-  created_at: string
-  updated_at: string
-}
+function resolveDeviceId(request: NextRequest): string {
+  const fromHeader = sanitizeDeviceId(request.headers.get('x-guchel-device-id'))
+  if (fromHeader) return fromHeader
 
-type DbReviewRow = {
-  id: string
-  name: string
-  review: string
-  is_hidden: boolean | null
-  created_at: string
-  device_id: string | null
-}
+  const fromCookie = sanitizeDeviceId(request.cookies.get(DEVICE_COOKIE_NAME)?.value)
+  if (fromCookie) return fromCookie
 
-function sanitizeDeviceId(raw: unknown): string | null {
-  const trimmed = String(raw ?? '').trim()
-  if (!trimmed) return null
-  if (!/^[a-zA-Z0-9_-]{8,128}$/.test(trimmed)) return null
-  return trimmed
-}
-
-function safeEqual(a: string | null | undefined, b: string | null | undefined): boolean {
-  if (!a || !b) return false
-  const bufA = Buffer.from(a)
-  const bufB = Buffer.from(b)
-  if (bufA.length !== bufB.length) return false
-  return crypto.timingSafeEqual(bufA, bufB)
-}
-
-function setDeviceCookie(response: NextResponse, deviceId: string) {
-  response.cookies.set(DEVICE_COOKIE_NAME, deviceId, {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
-    path: '/',
-    maxAge: DEVICE_COOKIE_MAX_AGE,
-  })
+  return `dev_${crypto.randomBytes(16).toString('hex')}`
 }
 
 export async function GET(request: NextRequest) {
   try {
-    const url = new URL(request.url)
-    const clientSig = url.searchParams.get('sig')?.trim() || ''
-
-    const cookieDeviceId = sanitizeDeviceId(request.cookies.get(DEVICE_COOKIE_NAME)?.value)
-    const clientDeviceId = sanitizeDeviceId(
-      request.headers.get('x-guchel-device-id') ?? url.searchParams.get('deviceId')
-    )
-    const candidateDeviceIds = Array.from(
-      new Set([cookieDeviceId, clientDeviceId].filter((v): v is string => Boolean(v)))
-    )
-    const activeDeviceId = cookieDeviceId || clientDeviceId || null
-
-    const supabase = getSupabaseAdmin()
+    const deviceId = resolveDeviceId(request)
+    const clientSig = new URL(request.url).searchParams.get('sig') || ''
 
     const [menuRes, postsRes, reviewsRes, settingsRes] = await Promise.all([
-      supabase
+      supabaseAdmin
         .from('menu_items')
         .select(
-          'id, category, name, price, beu_url, beu_available, thumbnail_url, sort_order, created_at'
+          'id, category, name, price, beu_url, beu_available, is_available, thumbnail_url, sort_order, created_at'
         )
+        .eq('is_available', true)
         .order('sort_order', { ascending: true })
         .order('created_at', { ascending: true }),
-      supabase
+      supabaseAdmin
         .from('newsfeed_posts')
         .select('id, title, body, image_url, author, created_at, updated_at')
         .order('created_at', { ascending: false }),
-      supabase
+      supabaseAdmin
         .from('reviews')
-        .select('id, name, review, is_hidden, created_at, device_id')
+        .select('id, name, review, device_id, is_hidden, created_at')
+        .eq('is_hidden', false)
         .order('created_at', { ascending: true }),
-      supabase
+      supabaseAdmin
         .from('site_settings')
         .select('show_public_download, show_admin_download, updated_at')
-        .eq('id', 'global')
+        .eq('id', 1)
         .maybeSingle(),
     ])
 
-    if (menuRes.error) throw new Error(menuRes.error.message)
-    if (postsRes.error) throw new Error(postsRes.error.message)
-    if (reviewsRes.error) throw new Error(reviewsRes.error.message)
+    if (menuRes.error) throw menuRes.error
+    if (postsRes.error) throw postsRes.error
+    if (reviewsRes.error) throw reviewsRes.error
 
-    const items = ((menuRes.data ?? []) as DbMenuItem[]).map((item) => ({
-      ...item,
+    const items = (menuRes.data ?? []).map((item) => ({
+      id: item.id,
+      category: item.category as 'meat' | 'fasting',
+      name: item.name,
+      price: item.price,
+      beu_url: item.beu_url,
       beu_available: item.beu_available !== false,
+      thumbnail_url: item.thumbnail_url ?? null,
     }))
 
     const meat = items.filter((item) => item.category === 'meat')
     const fasting = items.filter((item) => item.category === 'fasting')
-    const posts = (postsRes.data ?? []) as DbNewsfeedPost[]
+    const posts = postsRes.data ?? []
 
-    const visibleReviews = ((reviewsRes.data ?? []) as DbReviewRow[])
-      .filter((row) => !row.is_hidden)
-      .map((row, idx) => ({
-        id: row.id,
+    const rawReviews = reviewsRes.data ?? []
+    const reviews = rawReviews
+      .map((r, idx) => ({
+        id: r.id,
         index: idx + 1,
-        name: row.name,
-        review: row.review,
-        created_at: row.created_at,
-        can_edit:
-          Boolean(row.device_id) &&
-          candidateDeviceIds.some((candidate) => safeEqual(row.device_id, candidate)),
+        name: r.name,
+        review: r.review,
+        created_at: r.created_at,
+        can_edit: Boolean(r.device_id && r.device_id === deviceId),
       }))
       .reverse()
 
-    const settingsRow = settingsRes.error ? null : settingsRes.data
     const settings = {
-      show_public_download: settingsRow ? settingsRow.show_public_download !== false : true,
-      show_admin_download: settingsRow ? settingsRow.show_admin_download !== false : true,
-      updated_at: settingsRow?.updated_at ?? null,
+      show_public_download: settingsRes.data?.show_public_download !== false,
+      show_admin_download: settingsRes.data?.show_admin_download !== false,
+      updated_at: settingsRes.data?.updated_at ?? null,
     }
 
-    const assets = getPublicAssetVersions()
+    const assets = {
+      buildVersion: DEPLOY_BUILD_VERSION,
+      files: {} as Record<string, string>,
+    }
 
-    const livePayload = {
-      menu: { items, meat, fasting },
+    const payloadForHash = {
+      items,
       posts,
-      reviews: visibleReviews,
+      reviews,
       settings,
-      assets,
+      buildVersion: DEPLOY_BUILD_VERSION,
     }
 
     const signature = crypto
       .createHash('sha256')
-      .update(JSON.stringify(livePayload))
+      .update(JSON.stringify(payloadForHash))
       .digest('hex')
       .slice(0, 20)
 
-    const syncedAt = new Date().toISOString()
-    const headers = {
-      'Cache-Control': 'no-store, no-cache, must-revalidate',
-    }
+    const responseBody =
+      clientSig && clientSig === signature
+        ? { unchanged: true, signature, device_id: deviceId }
+        : {
+            unchanged: false,
+            signature,
+            device_id: deviceId,
+            menu: { items, meat, fasting },
+            posts,
+            reviews,
+            settings,
+            assets,
+          }
 
-    if (clientSig && clientSig === signature) {
-      const response = NextResponse.json(
-        {
-          unchanged: true,
-          signature,
-          synced_at: syncedAt,
-          device_id: activeDeviceId,
-        },
-        { headers }
-      )
-      if (activeDeviceId && !cookieDeviceId) {
-        setDeviceCookie(response, activeDeviceId)
-      }
-      return response
-    }
+    const res = NextResponse.json(responseBody, {
+      headers: { 'Cache-Control': 'no-store' },
+    })
 
-    const response = NextResponse.json(
-      {
-        unchanged: false,
-        signature,
-        synced_at: syncedAt,
-        device_id: activeDeviceId,
-        ...livePayload,
-      },
-      { headers }
-    )
+    res.cookies.set(DEVICE_COOKIE_NAME, deviceId, {
+      httpOnly: false,
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
+      path: '/',
+      maxAge: 60 * 60 * 24 * 365 * 5,
+    })
 
-    if (activeDeviceId && !cookieDeviceId) {
-      setDeviceCookie(response, activeDeviceId)
-    }
-
-    return response
+    return res
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Failed to sync live data.'
-    return NextResponse.json(
-      { error: message },
-      { status: 500, headers: { 'Cache-Control': 'no-store' } }
-    )
+    console.error('GET /api/live error:', err)
+    return NextResponse.json({ error: 'Live sync failed.' }, { status: 500 })
   }
 }
