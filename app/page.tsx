@@ -1513,8 +1513,8 @@ export default function Page() {
             </div>
             <div className="section-intro-art" data-intro-spin>
               <img
-                src={assetSrc(fastingImages[0])}
-                alt="የቤት ልዩ የጾም ምግብ"
+                src={assetSrc('/made.png')}
+                alt="Made With Mom!"
                 loading="eager"
                 decoding="async"
               />
@@ -1996,3 +1996,4 @@ export default function Page() {
     </main>
   )
 }
+```[cite: 5]
