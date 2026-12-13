@@ -1020,7 +1020,7 @@ export default function AlekaPage() {
               visible={siteSettings.show_admin_download}
             />
             <span className={`aleka-role-badge ${isTier1 ? 'is-tier1' : 'is-tier2'}`}>
-              {isTier1 ? 'Tier 1 · Head Admin' : 'Tier 2 · Editor'} ({user.username})
+              {isTier1 ? 'Tier 1 · Head Admin' : 'Admin · Editor'} ({user.username})
             </span>
             <a className="aleka-btn" href="/" target="_blank" rel="noreferrer">
               View Site ↗
