@@ -51,8 +51,9 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="am">
+    <html lang="am" translate="no" className="notranslate">
       <head>
+        <meta name="google" content="notranslate" />
         <script
           dangerouslySetInnerHTML={{
             __html: `
@@ -71,7 +72,7 @@ export default function RootLayout({
           rel="stylesheet"
         />
       </head>
-      <body>{children}</body>
+      <body className="notranslate">{children}</body>
     </html>
   )
 }
