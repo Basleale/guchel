@@ -47,16 +47,17 @@ export async function GET() {
       )
     }
 
-    return NextResponse.json(
-      {
-        authenticated: true,
-        user: {
-          username: session.username,
-          role: session.role,
-        },
-      },
+    const user = {
+      username: session.username,
+      role: session.role,
+    }
+
+    const response = NextResponse.json(
+      { authenticated: true, user },
       { headers: { 'Cache-Control': 'no-store' } }
     )
+    await setAlekaSessionCookie(response, user)
+    return response
   } catch (err) {
     console.error('GET /api/aleka/auth error:', err)
     return NextResponse.json(
@@ -115,13 +116,6 @@ export async function POST(request: NextRequest) {
       await setAlekaSessionCookie(response, user)
       return response
     }
-
-    console.warn(
-      'POST /api/aleka/auth failed login for:',
-      username,
-      '| Loaded Tier 1 usernames:',
-      tier1Accounts.map((a) => `${a.username} (pwLen:${a.password.length})`)
-    )
 
     return NextResponse.json(
       { authenticated: false, error: 'Invalid username or password.' },
