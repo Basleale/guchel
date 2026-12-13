@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 
 interface BeforeInstallPromptEvent extends Event {
   readonly platforms: string[]
@@ -11,10 +12,10 @@ interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>
 }
 
-interface RelatedApplication {
-  id?: string
-  platform: string
-  url?: string
+declare global {
+  interface Window {
+    __guchelInstallPrompt?: BeforeInstallPromptEvent | null
+  }
 }
 
 type PlatformType = 'ios' | 'android' | 'windows' | 'mac' | 'other'
@@ -60,7 +61,6 @@ export default function PwaInstallButton({
 }: PwaInstallButtonProps) {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null)
   const [isStandalone, setIsStandalone] = useState(false)
-  const [installed, setInstalled] = useState(false)
   const [installing, setInstalling] = useState(false)
   const [platform, setPlatform] = useState<PlatformType>('other')
   const [guideOpen, setGuideOpen] = useState(false)
@@ -68,49 +68,14 @@ export default function PwaInstallButton({
   const appName = variant === 'admin' ? 'ጉቸል ADMIN' : 'ጉቸል ማዕድ'
   const manifestHref = variant === 'admin' ? '/manifest-aleka.json' : '/manifest.json'
   const iconPreviewSrc = `/api/pwa-icon?size=192&variant=${variant}`
-  const installedStorageKey = `guchel_pwa_installed_${variant}`
-
-  const markAsInstalled = useCallback(() => {
-    setInstalled(true)
-    setDeferredPrompt(null)
-    setGuideOpen(false)
-    try {
-      window.localStorage.setItem(installedStorageKey, '1')
-    } catch {
-      // Ignore storage errors
-    }
-  }, [installedStorageKey])
 
   useEffect(() => {
-    const standaloneNow = checkIsStandalone()
-    setIsStandalone(standaloneNow)
+    setIsStandalone(checkIsStandalone())
     setPlatform(detectPlatform())
 
-    if (standaloneNow) {
-      markAsInstalled()
-    } else {
-      try {
-        if (window.localStorage.getItem(installedStorageKey) === '1') {
-          setInstalled(true)
-        }
-      } catch {
-        // Ignore storage errors
-      }
-    }
-
-    // Detect if already installed on Android/Windows even when opened in a normal browser tab
-    const navWithRelated = window.navigator as Navigator & {
-      getInstalledRelatedApps?: () => Promise<RelatedApplication[]>
-    }
-    if (typeof navWithRelated.getInstalledRelatedApps === 'function') {
-      navWithRelated
-        .getInstalledRelatedApps()
-        .then((apps) => {
-          if (Array.isArray(apps) && apps.length > 0) {
-            markAsInstalled()
-          }
-        })
-        .catch(() => {})
+    // Pick up any beforeinstallprompt event captured before this button mounted
+    if (window.__guchelInstallPrompt) {
+      setDeferredPrompt(window.__guchelInstallPrompt)
     }
 
     const existingManifest = document.querySelector<HTMLLinkElement>('link[rel="manifest"]')
@@ -131,31 +96,24 @@ export default function PwaInstallButton({
 
     const handleBeforeInstall = (event: Event) => {
       event.preventDefault()
-      setDeferredPrompt(event as BeforeInstallPromptEvent)
-    }
-
-    const handleAppInstalled = () => {
-      markAsInstalled()
+      const promptEvent = event as BeforeInstallPromptEvent
+      window.__guchelInstallPrompt = promptEvent
+      setDeferredPrompt(promptEvent)
     }
 
     const standaloneQuery = window.matchMedia?.('(display-mode: standalone)')
     const handleDisplayModeChange = (event: MediaQueryListEvent) => {
-      if (event.matches) {
-        setIsStandalone(true)
-        markAsInstalled()
-      }
+      setIsStandalone(event.matches || checkIsStandalone())
     }
 
     window.addEventListener('beforeinstallprompt', handleBeforeInstall)
-    window.addEventListener('appinstalled', handleAppInstalled)
     standaloneQuery?.addEventListener?.('change', handleDisplayModeChange)
 
     return () => {
       window.removeEventListener('beforeinstallprompt', handleBeforeInstall)
-      window.removeEventListener('appinstalled', handleAppInstalled)
       standaloneQuery?.removeEventListener?.('change', handleDisplayModeChange)
     }
-  }, [manifestHref, installedStorageKey, markAsInstalled])
+  }, [manifestHref])
 
   useEffect(() => {
     if (!guideOpen) return
@@ -169,14 +127,15 @@ export default function PwaInstallButton({
   const handleClick = useCallback(async () => {
     if (installing) return
 
-    if (deferredPrompt) {
+    const promptEvent = deferredPrompt || window.__guchelInstallPrompt
+    if (promptEvent) {
       setInstalling(true)
       try {
-        await deferredPrompt.prompt()
-        const choice = await deferredPrompt.userChoice
-        if (choice.outcome === 'accepted') {
-          markAsInstalled()
-        }
+        await promptEvent.prompt()
+        await promptEvent.userChoice
+        // Native prompt can only be invoked once; clear until browser fires a new one
+        setDeferredPrompt(null)
+        window.__guchelInstallPrompt = null
       } catch {
         setGuideOpen(true)
       } finally {
@@ -185,10 +144,12 @@ export default function PwaInstallButton({
       return
     }
 
+    // Fallback for iOS Safari / Firefox / browsers where native prompt isn't available
     setGuideOpen(true)
-  }, [deferredPrompt, installing, markAsInstalled])
+  }, [deferredPrompt, installing])
 
-  if (!visible || isStandalone || installed) {
+  // Only hide if Admin disabled it OR the site is running in installed webapp (standalone) mode
+  if (!visible || isStandalone) {
     return null
   }
 
@@ -196,6 +157,193 @@ export default function PwaInstallButton({
     variant === 'admin'
       ? `Download ${appName}`
       : `${appName} — መተግበሪያውን ያውርዱ`
+
+  const guideModal = guideOpen ? (
+    <div
+      className="pwa-guide-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Install ${appName}`}
+      onClick={() => setGuideOpen(false)}
+    >
+      <div className="pwa-guide-modal" onClick={(e) => e.stopPropagation()}>
+        <button
+          type="button"
+          className="pwa-guide-close"
+          aria-label="Close"
+          onClick={() => setGuideOpen(false)}
+        >
+          ×
+        </button>
+
+        <div className="pwa-guide-head">
+          <img
+            className="pwa-guide-icon"
+            src={iconPreviewSrc}
+            alt={appName}
+            width={56}
+            height={56}
+          />
+          <div>
+            <span className="pwa-guide-eyebrow">
+              {variant === 'admin' ? 'ADMIN WEB APP' : 'WEB APP · ጉቸል ማዕድ'}
+            </span>
+            <h3>{appName}</h3>
+          </div>
+        </div>
+
+        {platform === 'ios' ? (
+          <div className="pwa-guide-body">
+            <p>
+              {variant === 'admin'
+                ? `Add ${appName} to your iPhone or iPad Home Screen:`
+                : `${appName}ን በiPhone / iPad መነሻ ስክሪን ላይ ለመጫን፡`}
+            </p>
+            <ol className="pwa-guide-steps">
+              <li>
+                {variant === 'admin' ? (
+                  <>
+                    Open this page in <strong>Safari</strong> and tap the{' '}
+                    <strong>Share</strong> button <span className="pwa-key-pill">⎋</span> at the
+                    bottom (or top) of the screen.
+                  </>
+                ) : (
+                  <>
+                    በ<strong>Safari</strong> ውስጥ ከታች (ወይም ከላይ) ያለውን <strong>Share</strong>{' '}
+                    <span className="pwa-key-pill">⎋</span> ቁልፍ ይጫኑ።
+                  </>
+                )}
+              </li>
+              <li>
+                {variant === 'admin' ? (
+                  <>
+                    Scroll down and tap <strong>Add to Home Screen</strong>.
+                  </>
+                ) : (
+                  <>
+                    ወደ ታች ያንሸራትቱና <strong>Add to Home Screen</strong> የሚለውን ይምረጡ።
+                  </>
+                )}
+              </li>
+              <li>
+                {variant === 'admin' ? (
+                  <>
+                    Confirm the name <strong>{appName}</strong> and tap <strong>Add</strong>.
+                  </>
+                ) : (
+                  <>
+                    ስሙ <strong>{appName}</strong> መሆኑን አረጋግጠው <strong>Add</strong> ይጫኑ።
+                  </>
+                )}
+              </li>
+            </ol>
+          </div>
+        ) : platform === 'android' ? (
+          <div className="pwa-guide-body">
+            <p>
+              {variant === 'admin'
+                ? `Install ${appName} on your Android Home Screen:`
+                : `${appName}ን በAndroid ስልክዎ መነሻ ስክሪን ላይ ለመጫን፡`}
+            </p>
+            <ol className="pwa-guide-steps">
+              <li>
+                {variant === 'admin' ? (
+                  <>
+                    Tap the browser menu <span className="pwa-key-pill">⋮</span> in the top-right
+                    corner of Chrome or Edge.
+                  </>
+                ) : (
+                  <>
+                    በChrome ወይም Edge ላይ ከላይ በቀኝ ያለውን <span className="pwa-key-pill">⋮</span>{' '}
+                    ምልክት ይጫኑ።
+                  </>
+                )}
+              </li>
+              <li>
+                {variant === 'admin' ? (
+                  <>
+                    Tap <strong>Install app</strong> or <strong>Add to Home screen</strong>.
+                  </>
+                ) : (
+                  <>
+                    <strong>Install app</strong> ወይም <strong>Add to Home screen</strong> የሚለውን
+                    ይምረጡ።
+                  </>
+                )}
+              </li>
+              <li>
+                {variant === 'admin' ? (
+                  <>
+                    Tap <strong>Install</strong> to save <strong>{appName}</strong>.
+                  </>
+                ) : (
+                  <>
+                    <strong>{appName}</strong>ን ለመጫን <strong>Install</strong> ይጫኑ።
+                  </>
+                )}
+              </li>
+            </ol>
+          </div>
+        ) : (
+          <div className="pwa-guide-body">
+            <p>
+              {variant === 'admin'
+                ? `Install ${appName} as a desktop app on Windows or Mac:`
+                : `${appName}ን በኮምፒውተርዎ (Windows / Mac) ላይ እንደ App ለመጫን፡`}
+            </p>
+            <ol className="pwa-guide-steps">
+              <li>
+                {variant === 'admin' ? (
+                  <>
+                    Open this page in <strong>Chrome</strong> or <strong>Microsoft Edge</strong>.
+                  </>
+                ) : (
+                  <>
+                    ይህን ገጽ በ<strong>Chrome</strong> ወይም <strong>Microsoft Edge</strong> ይክፈቱ።
+                  </>
+                )}
+              </li>
+              <li>
+                {variant === 'admin' ? (
+                  <>
+                    Click the <strong>Install</strong> icon in the right side of the address bar
+                    (or open menu <span className="pwa-key-pill">⋮</span> →{' '}
+                    <strong>Save and share</strong> → <strong>Install {appName}</strong>).
+                  </>
+                ) : (
+                  <>
+                    ከላይ በአድራሻው መስመር ቀኝ ጫፍ ያለውን <strong>Install</strong> ምልክት ይጫኑ (ወይም{' '}
+                    <span className="pwa-key-pill">⋮</span> → <strong>Install {appName}</strong>)።
+                  </>
+                )}
+              </li>
+              <li>
+                {variant === 'admin' ? (
+                  <>
+                    Click <strong>Install</strong> to pin <strong>{appName}</strong> to your
+                    Start Menu / Desktop.
+                  </>
+                ) : (
+                  <>
+                    <strong>Install</strong>ን በመጫን <strong>{appName}</strong>ን በDesktop ላይ
+                    ያስቀምጡ።
+                  </>
+                )}
+              </li>
+            </ol>
+          </div>
+        )}
+
+        <button
+          type="button"
+          className="pwa-guide-done-btn"
+          onClick={() => setGuideOpen(false)}
+        >
+          {variant === 'admin' ? 'Got it' : 'እሺ'}
+        </button>
+      </div>
+    </div>
+  ) : null
 
   return (
     <>
@@ -250,192 +398,9 @@ export default function PwaInstallButton({
         )}
       </button>
 
-      {guideOpen && (
-        <div
-          className="pwa-guide-overlay"
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Install ${appName}`}
-          onClick={() => setGuideOpen(false)}
-        >
-          <div className="pwa-guide-modal" onClick={(e) => e.stopPropagation()}>
-            <button
-              type="button"
-              className="pwa-guide-close"
-              aria-label="Close"
-              onClick={() => setGuideOpen(false)}
-            >
-              ×
-            </button>
-
-            <div className="pwa-guide-head">
-              <img
-                className="pwa-guide-icon"
-                src={iconPreviewSrc}
-                alt={appName}
-                width={56}
-                height={56}
-              />
-              <div>
-                <span className="pwa-guide-eyebrow">
-                  {variant === 'admin' ? 'ADMIN WEB APP' : 'WEB APP · ጉቸል ማዕድ'}
-                </span>
-                <h3>{appName}</h3>
-              </div>
-            </div>
-
-            {platform === 'ios' ? (
-              <div className="pwa-guide-body">
-                <p>
-                  {variant === 'admin'
-                    ? `Add ${appName} to your iPhone or iPad Home Screen:`
-                    : `${appName}ን በiPhone / iPad መነሻ ስክሪን ላይ ለመጫን፡`}
-                </p>
-                <ol className="pwa-guide-steps">
-                  <li>
-                    {variant === 'admin' ? (
-                      <>
-                        Open this page in <strong>Safari</strong> and tap the{' '}
-                        <strong>Share</strong> button <span className="pwa-key-pill">⎋</span> at the
-                        bottom (or top) of the screen.
-                      </>
-                    ) : (
-                      <>
-                        በ<strong>Safari</strong> ውስጥ ከታች (ወይም ከላይ) ያለውን <strong>Share</strong>{' '}
-                        <span className="pwa-key-pill">⎋</span> ቁልፍ ይጫኑ።
-                      </>
-                    )}
-                  </li>
-                  <li>
-                    {variant === 'admin' ? (
-                      <>
-                        Scroll down and tap <strong>Add to Home Screen</strong>.
-                      </>
-                    ) : (
-                      <>
-                        ወደ ታች ያንሸራትቱና <strong>Add to Home Screen</strong> የሚለውን ይምረጡ።
-                      </>
-                    )}
-                  </li>
-                  <li>
-                    {variant === 'admin' ? (
-                      <>
-                        Confirm the name <strong>{appName}</strong> and tap <strong>Add</strong>.
-                      </>
-                    ) : (
-                      <>
-                        ስሙ <strong>{appName}</strong> መሆኑን አረጋግጠው <strong>Add</strong> ይጫኑ።
-                      </>
-                    )}
-                  </li>
-                </ol>
-              </div>
-            ) : platform === 'android' ? (
-              <div className="pwa-guide-body">
-                <p>
-                  {variant === 'admin'
-                    ? `Install ${appName} on your Android Home Screen:`
-                    : `${appName}ን በAndroid ስልክዎ መነሻ ስክሪን ላይ ለመጫን፡`}
-                </p>
-                <ol className="pwa-guide-steps">
-                  <li>
-                    {variant === 'admin' ? (
-                      <>
-                        Tap the browser menu <span className="pwa-key-pill">⋮</span> in the top-right
-                        corner of Chrome or Edge.
-                      </>
-                    ) : (
-                      <>
-                        በChrome ወይም Edge ላይ ከላይ በቀኝ ያለውን <span className="pwa-key-pill">⋮</span>{' '}
-                        ምልክት ይጫኑ።
-                      </>
-                    )}
-                  </li>
-                  <li>
-                    {variant === 'admin' ? (
-                      <>
-                        Tap <strong>Install app</strong> or <strong>Add to Home screen</strong>.
-                      </>
-                    ) : (
-                      <>
-                        <strong>Install app</strong> ወይም <strong>Add to Home screen</strong> የሚለውን
-                        ይምረጡ።
-                      </>
-                    )}
-                  </li>
-                  <li>
-                    {variant === 'admin' ? (
-                      <>
-                        Tap <strong>Install</strong> to save <strong>{appName}</strong>.
-                      </>
-                    ) : (
-                      <>
-                        <strong>{appName}</strong>ን ለመጫን <strong>Install</strong> ይጫኑ።
-                      </>
-                    )}
-                  </li>
-                </ol>
-              </div>
-            ) : (
-              <div className="pwa-guide-body">
-                <p>
-                  {variant === 'admin'
-                    ? `Install ${appName} as a desktop app on Windows or Mac:`
-                    : `${appName}ን በኮምፒውተርዎ (Windows / Mac) ላይ እንደ App ለመጫን፡`}
-                </p>
-                <ol className="pwa-guide-steps">
-                  <li>
-                    {variant === 'admin' ? (
-                      <>
-                        Open this page in <strong>Chrome</strong> or <strong>Microsoft Edge</strong>.
-                      </>
-                    ) : (
-                      <>
-                        ይህን ገጽ በ<strong>Chrome</strong> ወይም <strong>Microsoft Edge</strong> ይክፈቱ።
-                      </>
-                    )}
-                  </li>
-                  <li>
-                    {variant === 'admin' ? (
-                      <>
-                        Click the <strong>Install</strong> icon in the right side of the address bar
-                        (or open menu <span className="pwa-key-pill">⋮</span> →{' '}
-                        <strong>Save and share</strong> → <strong>Install {appName}</strong>).
-                      </>
-                    ) : (
-                      <>
-                        ከላይ በአድራሻው መስመር ቀኝ ጫፍ ያለውን <strong>Install</strong> ምልክት ይጫኑ (ወይም{' '}
-                        <span className="pwa-key-pill">⋮</span> → <strong>Install {appName}</strong>)።
-                      </>
-                    )}
-                  </li>
-                  <li>
-                    {variant === 'admin' ? (
-                      <>
-                        Click <strong>Install</strong> to pin <strong>{appName}</strong> to your
-                        Start Menu / Desktop.
-                      </>
-                    ) : (
-                      <>
-                        <strong>Install</strong>ን በመጫን <strong>{appName}</strong>ን በDesktop ላይ
-                        ያስቀምጡ።
-                      </>
-                    )}
-                  </li>
-                </ol>
-              </div>
-            )}
-
-            <button
-              type="button"
-              className="pwa-guide-done-btn"
-              onClick={() => setGuideOpen(false)}
-            >
-              {variant === 'admin' ? 'Got it' : 'እሺ'}
-            </button>
-          </div>
-        </div>
-      )}
+      {guideModal && typeof document !== 'undefined'
+        ? createPortal(guideModal, document.body)
+        : null}
     </>
   )
 }

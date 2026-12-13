@@ -53,6 +53,17 @@ export default function RootLayout({
   return (
     <html lang="am">
       <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `
+              window.__guchelInstallPrompt = null;
+              window.addEventListener('beforeinstallprompt', function(e) {
+                e.preventDefault();
+                window.__guchelInstallPrompt = e;
+              });
+            `,
+          }}
+        />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
