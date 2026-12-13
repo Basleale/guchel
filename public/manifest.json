@@ -1,0 +1,40 @@
+{
+  "id": "/?pwa=public",
+  "name": "ጉቸል ማዕድ",
+  "short_name": "ጉቸል ማዕድ",
+  "description": "በትጋት የተሰራ፣ በፍቅር የቀረበ — Traditional Ethiopian Kitchen in Summit Safari, Addis Ababa.",
+  "start_url": "/?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#1a0d07",
+  "theme_color": "#24130a",
+  "lang": "am",
+  "categories": ["food", "lifestyle"],
+  "icons": [
+    {
+      "src": "/api/pwa-icon?size=192&variant=public",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/api/pwa-icon?size=192&variant=public&maskable=1",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/api/pwa-icon?size=512&variant=public",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/api/pwa-icon?size=512&variant=public&maskable=1",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

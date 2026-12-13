@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { del, put } from '@vercel/blob'
 import { getAlekaSession } from '@/lib/aleka-auth'
 import { getSupabaseAdmin } from '@/lib/supabase'
+import { logTier2Activity } from '@/lib/tier2-log'
 
 export const dynamic = 'force-dynamic'
 
@@ -21,9 +22,19 @@ export type DbMenuItem = {
   name: string
   price: string
   beu_url: string
+  beu_available: boolean
   thumbnail_url: string | null
   sort_order: number
   created_at: string
+}
+
+function parseBooleanField(raw: unknown, fallback: boolean): boolean {
+  if (typeof raw === 'boolean') return raw
+  if (raw === undefined || raw === null || raw === '') return fallback
+  const normalized = String(raw).trim().toLowerCase()
+  if (['true', '1', 'yes', 'on'].includes(normalized)) return true
+  if (['false', '0', 'no', 'off'].includes(normalized)) return false
+  return fallback
 }
 
 function normalizeBeuUrl(raw: unknown): { url: string; error: string | null } {
@@ -118,7 +129,9 @@ async function fetchMenuPayload() {
   const supabase = getSupabaseAdmin()
   const { data, error } = await supabase
     .from('menu_items')
-    .select('id, category, name, price, beu_url, thumbnail_url, sort_order, created_at')
+    .select(
+      'id, category, name, price, beu_url, beu_available, thumbnail_url, sort_order, created_at'
+    )
     .order('sort_order', { ascending: true })
     .order('created_at', { ascending: true })
 
@@ -126,7 +139,11 @@ async function fetchMenuPayload() {
     throw new Error(error.message)
   }
 
-  const items = (data ?? []) as DbMenuItem[]
+  const items = ((data ?? []) as DbMenuItem[]).map((item) => ({
+    ...item,
+    beu_available: item.beu_available !== false,
+  }))
+
   return {
     items,
     meat: items.filter((item) => item.category === 'meat'),
@@ -151,14 +168,15 @@ export async function POST(request: Request) {
   let uploadedUrl: string | null = null
 
   try {
-    const { error } = await requireAdmin()
-    if (error) return error
+    const { error, session } = await requireAdmin()
+    if (error || !session) return error
 
     const contentType = request.headers.get('content-type') || ''
     let rawCategory: unknown
     let rawName: unknown
     let rawPrice: unknown
     let rawBeuUrl: unknown
+    let rawBeuAvailable: unknown
     let rawSortOrder: number | undefined
     let thumbnailUrl: string | null = null
 
@@ -168,6 +186,7 @@ export async function POST(request: Request) {
       rawName = formData.get('name')
       rawPrice = formData.get('price')
       rawBeuUrl = formData.get('beu_url') ?? formData.get('beuUrl')
+      rawBeuAvailable = formData.get('beu_available') ?? formData.get('beuAvailable')
 
       const sortEntry = formData.get('sort_order')
       if (sortEntry !== null && String(sortEntry).trim() !== '') {
@@ -188,6 +207,7 @@ export async function POST(request: Request) {
       rawName = body?.name
       rawPrice = body?.price
       rawBeuUrl = body?.beu_url ?? body?.beuUrl
+      rawBeuAvailable = body?.beu_available ?? body?.beuAvailable
       if (typeof body?.sort_order === 'number' && Number.isFinite(body.sort_order)) {
         rawSortOrder = Math.floor(body.sort_order)
       }
@@ -204,6 +224,7 @@ export async function POST(request: Request) {
       .replace(/[\r\n]+/g, ' ')
       .trim()
       .slice(0, 40)
+    const beuAvailable = parseBooleanField(rawBeuAvailable, true)
     const { url: beuUrl, error: urlError } = normalizeBeuUrl(rawBeuUrl)
 
     if (!category) {
@@ -242,6 +263,7 @@ export async function POST(request: Request) {
       name,
       price,
       beu_url: beuUrl,
+      beu_available: beuAvailable,
       thumbnail_url: thumbnailUrl,
       sort_order: nextOrder,
     })
@@ -250,6 +272,13 @@ export async function POST(request: Request) {
       if (uploadedUrl) await deleteBlobIfManaged(uploadedUrl)
       throw new Error(insertError.message)
     }
+
+    await logTier2Activity(session, {
+      section: 'menu',
+      action: 'Added Dish',
+      targetLabel: name,
+      details: `${category === 'meat' ? 'የፍስክ (Meat)' : 'የጾም (Fasting)'} · ${price} · BEU: ${beuAvailable ? 'On' : 'Off'}${thumbnailUrl ? ' · With photo' : ''}`,
+    })
 
     const payload = await fetchMenuPayload()
     return NextResponse.json(payload, { status: 201 })
@@ -264,8 +293,8 @@ export async function PATCH(request: Request) {
   let uploadedUrl: string | null = null
 
   try {
-    const { error } = await requireAdmin()
-    if (error) return error
+    const { error, session } = await requireAdmin()
+    if (error || !session) return error
 
     const contentType = request.headers.get('content-type') || ''
     let id = ''
@@ -273,6 +302,8 @@ export async function PATCH(request: Request) {
     let name: unknown
     let price: unknown
     let beuUrlRaw: unknown
+    let beuAvailableRaw: unknown
+    let hasBeuAvailable = false
     let sortOrderRaw: unknown
     let newThumbnailFile: File | null = null
     let removeThumbnail = false
@@ -286,6 +317,10 @@ export async function PATCH(request: Request) {
       if (formData.has('price')) price = formData.get('price')
       if (formData.has('beu_url') || formData.has('beuUrl')) {
         beuUrlRaw = formData.get('beu_url') ?? formData.get('beuUrl')
+      }
+      if (formData.has('beu_available') || formData.has('beuAvailable')) {
+        hasBeuAvailable = true
+        beuAvailableRaw = formData.get('beu_available') ?? formData.get('beuAvailable')
       }
       if (formData.has('sort_order')) {
         const parsedSort = Number(formData.get('sort_order'))
@@ -307,6 +342,10 @@ export async function PATCH(request: Request) {
       if (body?.beu_url !== undefined || body?.beuUrl !== undefined) {
         beuUrlRaw = body?.beu_url ?? body?.beuUrl
       }
+      if (body?.beu_available !== undefined || body?.beuAvailable !== undefined) {
+        hasBeuAvailable = true
+        beuAvailableRaw = body?.beu_available ?? body?.beuAvailable
+      }
       sortOrderRaw = body?.sort_order
       removeThumbnail = Boolean(body?.remove_thumbnail)
       if (body?.thumbnail_url !== undefined) {
@@ -321,7 +360,7 @@ export async function PATCH(request: Request) {
     const supabase = getSupabaseAdmin()
     const { data: existing, error: findError } = await supabase
       .from('menu_items')
-      .select('id, thumbnail_url')
+      .select('id, category, name, price, beu_url, beu_available, thumbnail_url')
       .eq('id', id)
       .maybeSingle()
 
@@ -330,7 +369,7 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: 'Dish not found.' }, { status: 404 })
     }
 
-    const updates: Record<string, string | number | null> = {}
+    const updates: Record<string, string | number | boolean | null> = {}
 
     if (category !== undefined) {
       if (category !== 'meat' && category !== 'fasting') {
@@ -364,6 +403,10 @@ export async function PATCH(request: Request) {
         return NextResponse.json({ error: urlError }, { status: 400 })
       }
       updates.beu_url = url
+    }
+
+    if (hasBeuAvailable) {
+      updates.beu_available = parseBooleanField(beuAvailableRaw, true)
     }
 
     if (typeof sortOrderRaw === 'number' && Number.isFinite(sortOrderRaw)) {
@@ -405,6 +448,38 @@ export async function PATCH(request: Request) {
       await deleteBlobIfManaged(existing.thumbnail_url)
     }
 
+    const changes: string[] = []
+    if (typeof updates.name === 'string' && updates.name !== existing.name) {
+      changes.push(`Name: "${existing.name}" → "${updates.name}"`)
+    }
+    if (typeof updates.price === 'string' && updates.price !== existing.price) {
+      changes.push(`Price: ${existing.price} → ${updates.price}`)
+    }
+    if (typeof updates.category === 'string' && updates.category !== existing.category) {
+      changes.push(
+        `Category: ${existing.category === 'meat' ? 'የፍስክ' : 'የጾም'} → ${updates.category === 'meat' ? 'የፍስክ' : 'የጾም'}`
+      )
+    }
+    if (
+      typeof updates.beu_available === 'boolean' &&
+      updates.beu_available !== (existing.beu_available !== false)
+    ) {
+      changes.push(`BEU: ${updates.beu_available ? 'Enabled' : 'Disabled'}`)
+    }
+    if (typeof updates.beu_url === 'string' && updates.beu_url !== existing.beu_url) {
+      changes.push('Updated BEU link')
+    }
+    if (nextThumbnailUrl !== undefined && nextThumbnailUrl !== existing.thumbnail_url) {
+      changes.push(nextThumbnailUrl ? 'Updated thumbnail photo' : 'Removed thumbnail photo')
+    }
+
+    await logTier2Activity(session, {
+      section: 'menu',
+      action: 'Updated Dish',
+      targetLabel: String(updates.name ?? existing.name),
+      details: changes.length > 0 ? changes.join(' · ') : 'Saved dish settings',
+    })
+
     const payload = await fetchMenuPayload()
     return NextResponse.json(payload)
   } catch (err) {
@@ -416,8 +491,8 @@ export async function PATCH(request: Request) {
 
 export async function DELETE(request: Request) {
   try {
-    const { error } = await requireAdmin()
-    if (error) return error
+    const { error, session } = await requireAdmin()
+    if (error || !session) return error
 
     const body = await request.json().catch(() => null)
     const url = new URL(request.url)
@@ -430,7 +505,7 @@ export async function DELETE(request: Request) {
     const supabase = getSupabaseAdmin()
     const { data: existing, error: findError } = await supabase
       .from('menu_items')
-      .select('id, thumbnail_url')
+      .select('id, name, category, price, thumbnail_url')
       .eq('id', id)
       .maybeSingle()
 
@@ -451,6 +526,13 @@ export async function DELETE(request: Request) {
     if (existing.thumbnail_url) {
       await deleteBlobIfManaged(existing.thumbnail_url)
     }
+
+    await logTier2Activity(session, {
+      section: 'menu',
+      action: 'Removed Dish',
+      targetLabel: existing.name,
+      details: `${existing.category === 'meat' ? 'የፍስክ (Meat)' : 'የጾም (Fasting)'} · ${existing.price}`,
+    })
 
     const payload = await fetchMenuPayload()
     return NextResponse.json(payload)

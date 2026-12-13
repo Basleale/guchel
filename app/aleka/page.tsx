@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import PwaInstallButton from '@/components/PwaInstallButton'
 
 type AlekaRole = 'tier1' | 'tier2'
 
@@ -17,12 +18,23 @@ type Tier2Admin = {
   created_at: string
 }
 
+type Tier2ActivityLog = {
+  id: string
+  admin_username: string
+  section: 'menu' | 'newsfeed' | 'reviews'
+  action: string
+  target_label: string | null
+  details: string | null
+  created_at: string
+}
+
 type MenuItem = {
   id: string
   category: 'meat' | 'fasting'
   name: string
   price: string
   beu_url: string
+  beu_available: boolean
   thumbnail_url: string | null
   sort_order: number
   created_at: string
@@ -45,6 +57,12 @@ type AdminReview = {
   review: string
   is_hidden: boolean
   created_at: string
+}
+
+type SiteSettings = {
+  show_public_download: boolean
+  show_admin_download: boolean
+  updated_at: string | null
 }
 
 type AnalyticsResponse = {
@@ -83,9 +101,10 @@ type AnalyticsResponse = {
   }[]
 }
 
-type DashboardTab = 'analytics' | 'newsfeed' | 'menu' | 'reviews' | 'admins'
+type DashboardTab = 'analytics' | 'newsfeed' | 'menu' | 'reviews' | 'admins' | 'activity'
 
 const DEFAULT_BEU_URL = 'https://share.beudelivery.com/Dlej9703oHKmM0NrKR6J'
+const LIVE_SYNC_INTERVAL_MS = 6000
 
 function formatDateTime(iso: string): string {
   try {
@@ -102,16 +121,27 @@ function formatDateTime(iso: string): string {
   }
 }
 
-function formatEventLabel(type: 'visit' | 'dish_click' | 'order_beu' | 'order_call'): string {
+function formatOrderLabel(type: 'visit' | 'dish_click' | 'order_beu' | 'order_call'): string {
   switch (type) {
-    case 'visit':
-      return 'Site Visit'
+    case 'order_beu':
+      return 'BEU Order'
+    case 'order_call':
+      return 'Free Delivery (Call)'
     case 'dish_click':
       return 'Dish Click'
-    case 'order_beu':
-      return 'BEU Order Click'
-    case 'order_call':
-      return 'Call Order Click'
+    case 'visit':
+      return 'Site Visit'
+  }
+}
+
+function formatSectionLabel(section: 'menu' | 'newsfeed' | 'reviews'): string {
+  switch (section) {
+    case 'menu':
+      return 'Menu'
+    case 'newsfeed':
+      return 'Newsfeed'
+    case 'reviews':
+      return 'Reviews'
   }
 }
 
@@ -126,6 +156,14 @@ export default function AlekaPage() {
 
   const [activeTab, setActiveTab] = useState<DashboardTab>('newsfeed')
   const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
+
+  // Site settings (Download button visibility toggles)
+  const [siteSettings, setSiteSettings] = useState<SiteSettings>({
+    show_public_download: true,
+    show_admin_download: true,
+    updated_at: null,
+  })
+  const [settingsBusy, setSettingsBusy] = useState(false)
 
   // Newsfeed state
   const [posts, setPosts] = useState<NewsfeedPost[]>([])
@@ -144,13 +182,14 @@ export default function AlekaPage() {
   const [editPostPreview, setEditPostPreview] = useState<string | null>(null)
   const [editRemoveImage, setEditRemoveImage] = useState(false)
 
-  // Menu state (with per-dish thumbnail upload)
+  // Menu state (with per-dish thumbnail upload & BEU availability toggle)
   const [menuItems, setMenuItems] = useState<MenuItem[]>([])
   const [menuLoading, setMenuLoading] = useState(false)
   const [menuCategoryFilter, setMenuCategoryFilter] = useState<'meat' | 'fasting'>('meat')
   const [newDishCategory, setNewDishCategory] = useState<'meat' | 'fasting'>('meat')
   const [newDishName, setNewDishName] = useState('')
   const [newDishPrice, setNewDishPrice] = useState('')
+  const [newDishBeuAvailable, setNewDishBeuAvailable] = useState(true)
   const [newDishBeuUrl, setNewDishBeuUrl] = useState('')
   const [newDishFile, setNewDishFile] = useState<File | null>(null)
   const [newDishPreview, setNewDishPreview] = useState<string | null>(null)
@@ -161,6 +200,7 @@ export default function AlekaPage() {
   const [editDishCategory, setEditDishCategory] = useState<'meat' | 'fasting'>('meat')
   const [editDishName, setEditDishName] = useState('')
   const [editDishPrice, setEditDishPrice] = useState('')
+  const [editDishBeuAvailable, setEditDishBeuAvailable] = useState(true)
   const [editDishBeuUrl, setEditDishBeuUrl] = useState('')
   const [editDishFile, setEditDishFile] = useState<File | null>(null)
   const [editDishPreview, setEditDishPreview] = useState<string | null>(null)
@@ -184,12 +224,37 @@ export default function AlekaPage() {
   const [newAdminPassword, setNewAdminPassword] = useState('')
   const [adminBusy, setAdminBusy] = useState(false)
 
+  // Tier 2 Activity Logs state (Tier 1)
+  const [activityLogs, setActivityLogs] = useState<Tier2ActivityLog[]>([])
+  const [activityAdmins, setActivityAdmins] = useState<string[]>([])
+  const [activityLoading, setActivityLoading] = useState(false)
+  const [activitySection, setActivitySection] = useState<'all' | 'menu' | 'newsfeed' | 'reviews'>('all')
+  const [activityAdminFilter, setActivityAdminFilter] = useState<string>('all')
+
+  const syncInFlightRef = useRef(false)
+
   const notify = useCallback((type: 'ok' | 'err', text: string) => {
     setBanner({ type, text })
   }, [])
 
-  const loadPosts = useCallback(async () => {
-    setPostsLoading(true)
+  const loadSettings = useCallback(async () => {
+    try {
+      const res = await fetch('/api/settings', { cache: 'no-store' })
+      const data = await res.json().catch(() => null)
+      if (res.ok && data?.settings) {
+        setSiteSettings({
+          show_public_download: data.settings.show_public_download !== false,
+          show_admin_download: data.settings.show_admin_download !== false,
+          updated_at: data.settings.updated_at ?? null,
+        })
+      }
+    } catch {
+      // Ignore transient network errors
+    }
+  }, [])
+
+  const loadPosts = useCallback(async (silent = false) => {
+    if (!silent) setPostsLoading(true)
     try {
       const res = await fetch('/api/newsfeed', { cache: 'no-store' })
       const data = await res.json().catch(() => null)
@@ -197,12 +262,12 @@ export default function AlekaPage() {
         setPosts(data.posts)
       }
     } finally {
-      setPostsLoading(false)
+      if (!silent) setPostsLoading(false)
     }
   }, [])
 
-  const loadMenu = useCallback(async () => {
-    setMenuLoading(true)
+  const loadMenu = useCallback(async (silent = false) => {
+    if (!silent) setMenuLoading(true)
     try {
       const res = await fetch('/api/menu', { cache: 'no-store' })
       const data = await res.json().catch(() => null)
@@ -210,12 +275,12 @@ export default function AlekaPage() {
         setMenuItems(data.items)
       }
     } finally {
-      setMenuLoading(false)
+      if (!silent) setMenuLoading(false)
     }
   }, [])
 
-  const loadReviews = useCallback(async () => {
-    setReviewsLoading(true)
+  const loadReviews = useCallback(async (silent = false) => {
+    if (!silent) setReviewsLoading(true)
     try {
       const res = await fetch('/api/reviews?includeHidden=1', { cache: 'no-store' })
       const data = await res.json().catch(() => null)
@@ -223,25 +288,28 @@ export default function AlekaPage() {
         setReviews(data.reviews)
       }
     } finally {
-      setReviewsLoading(false)
+      if (!silent) setReviewsLoading(false)
     }
   }, [])
 
-  const loadAnalytics = useCallback(async (range: '24h' | '7d' | '30d' | 'all') => {
-    setAnalyticsLoading(true)
-    try {
-      const res = await fetch(`/api/analytics?range=${range}`, { cache: 'no-store' })
-      const data = await res.json().catch(() => null)
-      if (res.ok && data?.totals) {
-        setAnalytics(data as AnalyticsResponse)
+  const loadAnalytics = useCallback(
+    async (range: '24h' | '7d' | '30d' | 'all', silent = false) => {
+      if (!silent) setAnalyticsLoading(true)
+      try {
+        const res = await fetch(`/api/analytics?range=${range}`, { cache: 'no-store' })
+        const data = await res.json().catch(() => null)
+        if (res.ok && data?.totals) {
+          setAnalytics(data as AnalyticsResponse)
+        }
+      } finally {
+        if (!silent) setAnalyticsLoading(false)
       }
-    } finally {
-      setAnalyticsLoading(false)
-    }
-  }, [])
+    },
+    []
+  )
 
-  const loadAdmins = useCallback(async () => {
-    setAdminsLoading(true)
+  const loadAdmins = useCallback(async (silent = false) => {
+    if (!silent) setAdminsLoading(true)
     try {
       const res = await fetch('/api/aleka/admins', { cache: 'no-store' })
       const data = await res.json().catch(() => null)
@@ -249,11 +317,41 @@ export default function AlekaPage() {
         setAdmins(data.admins)
       }
     } finally {
-      setAdminsLoading(false)
+      if (!silent) setAdminsLoading(false)
     }
   }, [])
 
+  const loadActivity = useCallback(
+    async (
+      section: 'all' | 'menu' | 'newsfeed' | 'reviews',
+      adminUsername: string,
+      silent = false
+    ) => {
+      if (!silent) setActivityLoading(true)
+      try {
+        const params = new URLSearchParams()
+        if (section !== 'all') params.set('section', section)
+        if (adminUsername && adminUsername !== 'all') params.set('admin', adminUsername)
+        const qs = params.toString()
+        const res = await fetch(`/api/aleka/activity${qs ? `?${qs}` : ''}`, {
+          cache: 'no-store',
+        })
+        const data = await res.json().catch(() => null)
+        if (res.ok && Array.isArray(data?.logs)) {
+          setActivityLogs(data.logs)
+          if (Array.isArray(data?.admins)) {
+            setActivityAdmins(data.admins)
+          }
+        }
+      } finally {
+        if (!silent) setActivityLoading(false)
+      }
+    },
+    []
+  )
+
   useEffect(() => {
+    loadSettings()
     fetch('/api/aleka/auth', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : { authenticated: false, user: null }))
       .then((data) => {
@@ -264,18 +362,85 @@ export default function AlekaPage() {
       })
       .catch(() => {})
       .finally(() => setAuthLoading(false))
-  }, [])
+  }, [loadSettings])
 
   useEffect(() => {
     if (!user) return
     loadPosts()
     loadMenu()
     loadReviews()
+    loadSettings()
     if (user.role === 'tier1') {
-      loadAnalytics(analyticsRange)
       loadAdmins()
     }
-  }, [user, loadPosts, loadMenu, loadReviews, loadAnalytics, loadAdmins, analyticsRange])
+  }, [user, loadPosts, loadMenu, loadReviews, loadSettings, loadAdmins])
+
+  useEffect(() => {
+    if (!user || user.role !== 'tier1') return
+    loadAnalytics(analyticsRange)
+  }, [user, analyticsRange, loadAnalytics])
+
+  useEffect(() => {
+    if (!user || user.role !== 'tier1') return
+    loadActivity(activitySection, activityAdminFilter)
+  }, [user, activitySection, activityAdminFilter, loadActivity])
+
+  // Silent background auto-sync so changes, reviews, orders & logs appear automatically
+  useEffect(() => {
+    if (!user) return
+
+    const syncAllSilently = async () => {
+      if (document.hidden || syncInFlightRef.current) return
+      syncInFlightRef.current = true
+      try {
+        const tasks: Promise<void>[] = [
+          loadPosts(true),
+          loadMenu(true),
+          loadReviews(true),
+          loadSettings(),
+        ]
+        if (user.role === 'tier1') {
+          tasks.push(
+            loadAnalytics(analyticsRange, true),
+            loadAdmins(true),
+            loadActivity(activitySection, activityAdminFilter, true)
+          )
+        }
+        await Promise.allSettled(tasks)
+      } finally {
+        syncInFlightRef.current = false
+      }
+    }
+
+    const intervalId = window.setInterval(syncAllSilently, LIVE_SYNC_INTERVAL_MS)
+    const onVisibility = () => {
+      if (!document.hidden) syncAllSilently()
+    }
+    const onFocus = () => {
+      syncAllSilently()
+    }
+
+    document.addEventListener('visibilitychange', onVisibility)
+    window.addEventListener('focus', onFocus)
+
+    return () => {
+      window.clearInterval(intervalId)
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('focus', onFocus)
+    }
+  }, [
+    user,
+    analyticsRange,
+    activitySection,
+    activityAdminFilter,
+    loadPosts,
+    loadMenu,
+    loadReviews,
+    loadSettings,
+    loadAnalytics,
+    loadAdmins,
+    loadActivity,
+  ])
 
   useEffect(() => {
     if (!newPostFile) {
@@ -349,7 +514,51 @@ export default function AlekaPage() {
     setUser(null)
     setAnalytics(null)
     setAdmins([])
+    setActivityLogs([])
+    setActivityAdmins([])
     setBanner(null)
+  }
+
+  // --- Tier 1 Download Button Visibility Handler ---
+  const handleToggleDownloadSetting = async (
+    key: 'show_public_download' | 'show_admin_download',
+    nextValue: boolean
+  ) => {
+    if (settingsBusy) return
+    const previous = siteSettings
+    setSettingsBusy(true)
+    setSiteSettings((prev) => ({ ...prev, [key]: nextValue }))
+    setBanner(null)
+
+    try {
+      const res = await fetch('/api/settings', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ [key]: nextValue }),
+      })
+      const data = await res.json().catch(() => null)
+      if (res.ok && data?.settings) {
+        setSiteSettings({
+          show_public_download: data.settings.show_public_download !== false,
+          show_admin_download: data.settings.show_admin_download !== false,
+          updated_at: data.settings.updated_at ?? null,
+        })
+        notify(
+          'ok',
+          key === 'show_public_download'
+            ? `Public page Download button is now ${nextValue ? 'visible' : 'hidden'}.`
+            : `Admin page Download button is now ${nextValue ? 'visible' : 'hidden'}.`
+        )
+      } else {
+        setSiteSettings(previous)
+        notify('err', data?.error || 'Could not save download button visibility.')
+      }
+    } catch {
+      setSiteSettings(previous)
+      notify('err', 'Network error while updating visibility.')
+    } finally {
+      setSettingsBusy(false)
+    }
   }
 
   // --- Newsfeed Handlers ---
@@ -464,7 +673,7 @@ export default function AlekaPage() {
     }
   }
 
-  // --- Menu Handlers (with Thumbnail Upload) ---
+  // --- Menu Handlers (with Thumbnail Upload + BEU Availability Checkbox) ---
   const handleAddDish = async (event: React.FormEvent) => {
     event.preventDefault()
     if (menuBusy) return
@@ -475,6 +684,7 @@ export default function AlekaPage() {
       formData.append('category', newDishCategory)
       formData.append('name', newDishName)
       formData.append('price', newDishPrice)
+      formData.append('beu_available', String(newDishBeuAvailable))
       formData.append('beu_url', newDishBeuUrl.trim() || DEFAULT_BEU_URL)
       if (newDishFile) {
         formData.append('thumbnail', newDishFile)
@@ -490,6 +700,7 @@ export default function AlekaPage() {
         setMenuCategoryFilter(newDishCategory)
         setNewDishName('')
         setNewDishPrice('')
+        setNewDishBeuAvailable(true)
         setNewDishBeuUrl('')
         setNewDishFile(null)
         if (newDishFileInputRef.current) newDishFileInputRef.current.value = ''
@@ -509,6 +720,7 @@ export default function AlekaPage() {
     setEditDishCategory(item.category)
     setEditDishName(item.name)
     setEditDishPrice(item.price)
+    setEditDishBeuAvailable(item.beu_available !== false)
     setEditDishBeuUrl(item.beu_url)
     setEditDishFile(null)
     setEditRemoveThumbnail(false)
@@ -531,6 +743,7 @@ export default function AlekaPage() {
       formData.append('category', editDishCategory)
       formData.append('name', editDishName)
       formData.append('price', editDishPrice)
+      formData.append('beu_available', String(editDishBeuAvailable))
       formData.append('beu_url', editDishBeuUrl.trim() || DEFAULT_BEU_URL)
       if (editDishFile) {
         formData.append('thumbnail', editDishFile)
@@ -671,9 +884,13 @@ export default function AlekaPage() {
 
   if (authLoading) {
     return (
-      <div className="aleka-login-wrap">
-        <div className="aleka-login-card">
-          <p className="aleka-muted">Checking session...</p>
+      <div className="aleka-shell">
+        <div className="ambient-backdrop" aria-hidden="true" />
+        <div className="site-vignette" aria-hidden="true" />
+        <div className="aleka-login-wrap">
+          <div className="aleka-login-card">
+            <p className="aleka-muted">Checking session...</p>
+          </div>
         </div>
       </div>
     )
@@ -681,44 +898,54 @@ export default function AlekaPage() {
 
   if (!user) {
     return (
-      <div className="aleka-login-wrap">
-        <form className="aleka-login-card" onSubmit={handleLogin}>
-          <span className="aleka-eyebrow">GUCHEL MA&apos;ED · ALEKA</span>
-          <h1>Admin Portal</h1>
-          <p className="aleka-muted">Sign in with your Tier 1 or Tier 2 credentials.</p>
+      <div className="aleka-shell">
+        <div className="ambient-backdrop" aria-hidden="true" />
+        <div className="site-vignette" aria-hidden="true" />
+        <div className="aleka-login-wrap">
+          <form className="aleka-login-card" onSubmit={handleLogin}>
+            <span className="aleka-eyebrow">GUCHEL MA&apos;ED · ALEKA</span>
+            <h1>Admin Portal</h1>
+            <p className="aleka-muted">Sign in with your Tier 1 or Tier 2 credentials.</p>
 
-          <label className="aleka-field">
-            <span>Username</span>
-            <input
-              type="text"
-              autoComplete="username"
-              value={loginUsername}
-              onChange={(e) => setLoginUsername(e.target.value)}
-              required
-            />
-          </label>
+            <label className="aleka-field">
+              <span>Username</span>
+              <input
+                type="text"
+                autoComplete="username"
+                value={loginUsername}
+                onChange={(e) => setLoginUsername(e.target.value)}
+                required
+              />
+            </label>
 
-          <label className="aleka-field">
-            <span>Password</span>
-            <input
-              type="password"
-              autoComplete="current-password"
-              value={loginPassword}
-              onChange={(e) => setLoginPassword(e.target.value)}
-              required
-            />
-          </label>
+            <label className="aleka-field">
+              <span>Password</span>
+              <input
+                type="password"
+                autoComplete="current-password"
+                value={loginPassword}
+                onChange={(e) => setLoginPassword(e.target.value)}
+                required
+              />
+            </label>
 
-          {loginError && <p className="aleka-banner is-err">{loginError}</p>}
+            {loginError && <p className="aleka-banner is-err">{loginError}</p>}
 
-          <button type="submit" className="aleka-btn is-primary" disabled={loginBusy}>
-            {loginBusy ? 'Signing in...' : 'Sign In'}
-          </button>
+            <button type="submit" className="aleka-btn is-primary" disabled={loginBusy}>
+              {loginBusy ? 'Signing in...' : 'Sign In'}
+            </button>
 
-          <a className="aleka-back-link" href="/">
-            ← Back to Public Site
-          </a>
-        </form>
+            <div className="aleka-login-footer">
+              <PwaInstallButton
+                variant="admin"
+                visible={siteSettings.show_admin_download}
+              />
+              <a className="aleka-back-link" href="/">
+                ← Back to Public Site
+              </a>
+            </div>
+          </form>
+        </div>
       </div>
     )
   }
@@ -738,876 +965,1090 @@ export default function AlekaPage() {
     ) ?? 1
 
   return (
-    <div className="aleka-container">
-      <header className="aleka-topbar">
-        <div className="aleka-topbar-left">
-          <span className="aleka-eyebrow">GUCHEL MA&apos;ED · CONTROL ROOM</span>
-          <h1>Aleka Dashboard</h1>
-        </div>
-
-        <div className="aleka-topbar-right">
-          <span className={`aleka-role-badge ${isTier1 ? 'is-tier1' : 'is-tier2'}`}>
-            {isTier1 ? 'Tier 1 · Head Admin' : 'Tier 2 · Editor'} ({user.username})
-          </span>
-          <a className="aleka-btn" href="/" target="_blank" rel="noreferrer">
-            View Site ↗
-          </a>
-          <button type="button" className="aleka-btn is-danger" onClick={handleLogout}>
-            Sign Out
-          </button>
-        </div>
-      </header>
-
-      <nav className="aleka-tabs" aria-label="Admin sections">
-        {isTier1 && (
-          <button
-            type="button"
-            className={`aleka-tab${activeTab === 'analytics' ? ' is-active' : ''}`}
-            onClick={() => setActiveTab('analytics')}
-          >
-            Crowd Analytics
-          </button>
-        )}
-        <button
-          type="button"
-          className={`aleka-tab${activeTab === 'newsfeed' ? ' is-active' : ''}`}
-          onClick={() => setActiveTab('newsfeed')}
-        >
-          Newsfeed ({posts.length})
-        </button>
-        <button
-          type="button"
-          className={`aleka-tab${activeTab === 'menu' ? ' is-active' : ''}`}
-          onClick={() => setActiveTab('menu')}
-        >
-          Menu &amp; Prices ({menuItems.length})
-        </button>
-        <button
-          type="button"
-          className={`aleka-tab${activeTab === 'reviews' ? ' is-active' : ''}`}
-          onClick={() => setActiveTab('reviews')}
-        >
-          Reviews ({reviews.length})
-        </button>
-        {isTier1 && (
-          <button
-            type="button"
-            className={`aleka-tab${activeTab === 'admins' ? ' is-active' : ''}`}
-            onClick={() => setActiveTab('admins')}
-          >
-            Tier 2 Admins ({admins.length})
-          </button>
-        )}
-      </nav>
-
-      {banner && (
-        <div className={`aleka-banner ${banner.type === 'ok' ? 'is-ok' : 'is-err'}`}>
-          <span>{banner.text}</span>
-          <button type="button" onClick={() => setBanner(null)} aria-label="Dismiss">
-            ×
-          </button>
-        </div>
-      )}
-
-      {/* === CROWD ANALYTICS (TIER 1 ONLY) === */}
-      {isTier1 && activeTab === 'analytics' && (
-        <section className="aleka-section">
-          <div className="aleka-section-head">
-            <div>
-              <h2>Crowd Data &amp; Orders</h2>
-              <p className="aleka-muted">
-                Orders count every click on BEU Delivery or Call buttons.
-              </p>
-            </div>
-            <div className="aleka-pill-group">
-              {(['24h', '7d', '30d', 'all'] as const).map((r) => (
-                <button
-                  key={r}
-                  type="button"
-                  className={`aleka-pill${analyticsRange === r ? ' is-active' : ''}`}
-                  onClick={() => setAnalyticsRange(r)}
-                >
-                  {r === 'all' ? 'All Time' : r.toUpperCase()}
-                </button>
-              ))}
-              <button
-                type="button"
-                className="aleka-pill"
-                onClick={() => loadAnalytics(analyticsRange)}
-                disabled={analyticsLoading}
-              >
-                {analyticsLoading ? '...' : 'Refresh'}
-              </button>
-            </div>
+    <div className="aleka-shell">
+      <div className="ambient-backdrop" aria-hidden="true" />
+      <div className="site-vignette" aria-hidden="true" />
+      <div className="aleka-container">
+        <header className="aleka-topbar">
+          <div className="aleka-topbar-left">
+            <span className="aleka-eyebrow">GUCHEL MA&apos;ED · CONTROL ROOM</span>
+            <h1>Aleka Dashboard</h1>
           </div>
 
-          {analyticsLoading && !analytics ? (
-            <p className="aleka-muted">Loading analytics...</p>
-          ) : analytics ? (
-            <>
-              <div className="aleka-kpi-grid">
-                <div className="aleka-kpi-card">
-                  <span>Site Visits</span>
-                  <strong>{analytics.totals.totalVisits.toLocaleString()}</strong>
-                  <small>{analytics.totals.uniqueVisitors.toLocaleString()} unique visitors</small>
-                </div>
-                <div className="aleka-kpi-card">
-                  <span>Dish Clicks</span>
-                  <strong>{analytics.totals.totalDishClicks.toLocaleString()}</strong>
-                  <small>Menu items opened</small>
-                </div>
-                <div className="aleka-kpi-card is-highlight">
-                  <span>Total Orders</span>
-                  <strong>{analytics.totals.totalOrders.toLocaleString()}</strong>
-                  <small>
-                    BEU: {analytics.totals.beuOrders} · Call: {analytics.totals.callOrders}
-                  </small>
-                </div>
-                <div className="aleka-kpi-card">
-                  <span>Order Rate</span>
-                  <strong>{analytics.totals.conversionRate}%</strong>
-                  <small>Orders per visit</small>
-                </div>
-              </div>
+          <div className="aleka-topbar-right">
+            <PwaInstallButton
+              variant="admin"
+              visible={siteSettings.show_admin_download}
+            />
+            <span className={`aleka-role-badge ${isTier1 ? 'is-tier1' : 'is-tier2'}`}>
+              {isTier1 ? 'Tier 1 · Head Admin' : 'Tier 2 · Editor'} ({user.username})
+            </span>
+            <a className="aleka-btn" href="/" target="_blank" rel="noreferrer">
+              View Site ↗
+            </a>
+            <button type="button" className="aleka-btn is-danger" onClick={handleLogout}>
+              Sign Out
+            </button>
+          </div>
+        </header>
 
-              {(analytics.totals.generalBeuOrders > 0 ||
-                analytics.totals.generalCallOrders > 0) && (
-                <p className="aleka-muted aleka-note">
-                  General page-level order clicks (header, menu CTA, or contact section): BEU{' '}
-                  <strong>{analytics.totals.generalBeuOrders}</strong> · Call{' '}
-                  <strong>{analytics.totals.generalCallOrders}</strong>
-                </p>
-              )}
-
-              <div className="aleka-panel">
-                <h3>Daily Activity (Addis Ababa Time)</h3>
-                {analytics.dailyTrend.length === 0 ? (
-                  <p className="aleka-muted">No traffic recorded in this time range yet.</p>
-                ) : (
-                  <div className="aleka-trend-list">
-                    {analytics.dailyTrend.map((day) => (
-                      <div className="aleka-trend-row" key={day.date}>
-                        <span className="aleka-trend-date">{day.date}</span>
-                        <div className="aleka-trend-bars">
-                          <div
-                            className="aleka-bar is-visit"
-                            style={{ width: `${Math.max(2, (day.visits / maxDailyValue) * 100)}%` }}
-                            title={`${day.visits} visits`}
-                          />
-                          <div
-                            className="aleka-bar is-order"
-                            style={{ width: `${day.orders > 0 ? Math.max(2, (day.orders / maxDailyValue) * 100) : 0}%` }}
-                            title={`${day.orders} orders`}
-                          />
-                        </div>
-                        <span className="aleka-trend-counts">
-                          {day.visits}v · {day.dish_clicks}c · <b>{day.orders}o</b>
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div className="aleka-panel">
-                <h3>Performance by Dish</h3>
-                {analytics.dishBreakdown.length === 0 ? (
-                  <p className="aleka-muted">No dish clicks recorded yet.</p>
-                ) : (
-                  <div className="aleka-table-wrap">
-                    <table className="aleka-table">
-                      <thead>
-                        <tr>
-                          <th>Dish</th>
-                          <th>Category</th>
-                          <th>Clicks</th>
-                          <th>BEU Orders</th>
-                          <th>Call Orders</th>
-                          <th>Total Orders</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {analytics.dishBreakdown.map((dish) => (
-                          <tr key={dish.dish_name}>
-                            <td>
-                              <strong>{dish.dish_name}</strong>
-                            </td>
-                            <td>
-                              {dish.category === 'meat'
-                                ? 'የፍስክ'
-                                : dish.category === 'fasting'
-                                  ? 'የጾም'
-                                  : '—'}
-                            </td>
-                            <td>{dish.clicks}</td>
-                            <td>{dish.beu_orders}</td>
-                            <td>{dish.call_orders}</td>
-                            <td>
-                              <strong>{dish.total_orders}</strong>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-
-              <div className="aleka-panel">
-                <h3>Recent Activity (Latest 25)</h3>
-                {analytics.recentEvents.length === 0 ? (
-                  <p className="aleka-muted">No events recorded yet.</p>
-                ) : (
-                  <ul className="aleka-event-list">
-                    {analytics.recentEvents.map((ev) => (
-                      <li key={ev.id}>
-                        <span className={`aleka-event-tag is-${ev.event_type}`}>
-                          {formatEventLabel(ev.event_type)}
-                        </span>
-                        <span className="aleka-event-dish">{ev.dish_name || 'General page'}</span>
-                        <span className="aleka-event-time">{formatDateTime(ev.created_at)}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            </>
-          ) : (
-            <p className="aleka-muted">Unable to load analytics.</p>
+        <nav className="aleka-tabs" aria-label="Admin sections">
+          {isTier1 && (
+            <button
+              type="button"
+              className={`aleka-tab${activeTab === 'analytics' ? ' is-active' : ''}`}
+              onClick={() => setActiveTab('analytics')}
+            >
+              Crowd Analytics
+            </button>
           )}
-        </section>
-      )}
+          <button
+            type="button"
+            className={`aleka-tab${activeTab === 'newsfeed' ? ' is-active' : ''}`}
+            onClick={() => setActiveTab('newsfeed')}
+          >
+            Newsfeed ({posts.length})
+          </button>
+          <button
+            type="button"
+            className={`aleka-tab${activeTab === 'menu' ? ' is-active' : ''}`}
+            onClick={() => setActiveTab('menu')}
+          >
+            Menu &amp; Prices ({menuItems.length})
+          </button>
+          <button
+            type="button"
+            className={`aleka-tab${activeTab === 'reviews' ? ' is-active' : ''}`}
+            onClick={() => setActiveTab('reviews')}
+          >
+            Reviews ({reviews.length})
+          </button>
+          {isTier1 && (
+            <button
+              type="button"
+              className={`aleka-tab${activeTab === 'admins' ? ' is-active' : ''}`}
+              onClick={() => setActiveTab('admins')}
+            >
+              Tier 2 Admins ({admins.length})
+            </button>
+          )}
+          {isTier1 && (
+            <button
+              type="button"
+              className={`aleka-tab${activeTab === 'activity' ? ' is-active' : ''}`}
+              onClick={() => {
+                setActiveTab('activity')
+                loadActivity(activitySection, activityAdminFilter)
+              }}
+            >
+              Tier 2 Activity ({activityLogs.length})
+            </button>
+          )}
+        </nav>
 
-      {/* === NEWSFEED (TIER 1 & TIER 2) === */}
-      {activeTab === 'newsfeed' && (
-        <section className="aleka-section">
-          <div className="aleka-split-grid">
-            <form className="aleka-panel aleka-form" onSubmit={handleCreatePost}>
-              <h2>Publish to Newsfeed</h2>
-              <p className="aleka-muted">
-                Appears in the ምን አዲስ? glass panel on the homepage.
-              </p>
+        {banner && (
+          <div className={`aleka-banner ${banner.type === 'ok' ? 'is-ok' : 'is-err'}`}>
+            <span>{banner.text}</span>
+            <button type="button" onClick={() => setBanner(null)} aria-label="Dismiss">
+              ×
+            </button>
+          </div>
+        )}
 
-              <label className="aleka-field">
-                <span>Title (optional)</span>
-                <input
-                  type="text"
-                  value={newPostTitle}
-                  onChange={(e) => setNewPostTitle(e.target.value)}
-                  placeholder="e.g., የዛሬ ልዩ ማዕድ"
-                  maxLength={140}
-                />
-              </label>
-
-              <label className="aleka-field">
-                <span>Post Text</span>
-                <textarea
-                  rows={4}
-                  value={newPostBody}
-                  onChange={(e) => setNewPostBody(e.target.value)}
-                  placeholder="Write an announcement, daily special, or update..."
-                  maxLength={2000}
-                />
-              </label>
-
-              <label className="aleka-field">
-                <span>Photo (optional, max 5 MB · stored in Vercel Blob)</span>
-                <input
-                  ref={newFileInputRef}
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
-                  onChange={(e) => setNewPostFile(e.target.files?.[0] ?? null)}
-                />
-              </label>
-
-              {newPostPreview && (
-                <div className="aleka-img-preview">
-                  <img src={newPostPreview} alt="Upload preview" />
-                  <button
-                    type="button"
-                    className="aleka-btn"
-                    onClick={() => {
-                      setNewPostFile(null)
-                      if (newFileInputRef.current) newFileInputRef.current.value = ''
-                    }}
-                  >
-                    Clear Photo
-                  </button>
+        {/* === CROWD ANALYTICS & DOWNLOAD VISIBILITY (TIER 1 ONLY) === */}
+        {isTier1 && activeTab === 'analytics' && (
+          <section className="aleka-section">
+            <div className="aleka-panel aleka-settings-panel">
+              <div className="aleka-section-head">
+                <div>
+                  <h3>App Download Button Visibility</h3>
+                  <p className="aleka-muted">
+                    Show or hide the animated Download button independently on the Public site and
+                    Admin portal.
+                  </p>
                 </div>
-              )}
+              </div>
 
-              <button type="submit" className="aleka-btn is-primary" disabled={postBusy}>
-                {postBusy ? 'Publishing...' : 'Publish Post'}
-              </button>
-            </form>
+              <div className="aleka-settings-grid">
+                <label className="aleka-checkbox-row aleka-setting-toggle">
+                  <span className="aleka-checkbox-label">
+                    <input
+                      type="checkbox"
+                      checked={siteSettings.show_public_download}
+                      disabled={settingsBusy}
+                      onChange={(e) =>
+                        handleToggleDownloadSetting('show_public_download', e.target.checked)
+                      }
+                    />
+                    <span>Show Public Download Button (ጉቸል ማዕድ)</span>
+                  </span>
+                  <small className="aleka-checkbox-hint">
+                    {siteSettings.show_public_download
+                      ? 'Visible to visitors on the public site'
+                      : 'Hidden from the public site'}
+                  </small>
+                </label>
 
-            <div className="aleka-panel">
-              <h2>Published Posts ({posts.length})</h2>
-              {postsLoading && posts.length === 0 ? (
-                <p className="aleka-muted">Loading posts...</p>
-              ) : posts.length === 0 ? (
-                <p className="aleka-muted">No newsfeed posts yet.</p>
-              ) : (
-                <div className="aleka-stack">
-                  {posts.map((post) => {
-                    const isEditing = editingPostId === post.id
-                    return (
-                      <article className="aleka-item-card" key={post.id}>
-                        {isEditing ? (
-                          <form
-                            className="aleka-form"
-                            onSubmit={(e) => handleSavePostEdit(e, post.id)}
-                          >
-                            <label className="aleka-field">
-                              <span>Title</span>
-                              <input
-                                type="text"
-                                value={editPostTitle}
-                                onChange={(e) => setEditPostTitle(e.target.value)}
-                                maxLength={140}
-                              />
-                            </label>
+                <label className="aleka-checkbox-row aleka-setting-toggle">
+                  <span className="aleka-checkbox-label">
+                    <input
+                      type="checkbox"
+                      checked={siteSettings.show_admin_download}
+                      disabled={settingsBusy}
+                      onChange={(e) =>
+                        handleToggleDownloadSetting('show_admin_download', e.target.checked)
+                      }
+                    />
+                    <span>Show Admin Download Button (ጉቸል ADMIN)</span>
+                  </span>
+                  <small className="aleka-checkbox-hint">
+                    {siteSettings.show_admin_download
+                      ? 'Visible on /aleka login & dashboard'
+                      : 'Hidden from /aleka'}
+                  </small>
+                </label>
+              </div>
+            </div>
 
-                            <label className="aleka-field">
-                              <span>Text</span>
-                              <textarea
-                                rows={3}
-                                value={editPostBody}
-                                onChange={(e) => setEditPostBody(e.target.value)}
-                                maxLength={2000}
-                              />
-                            </label>
+            <div className="aleka-section-head">
+              <div>
+                <h2>Crowd Data &amp; Orders</h2>
+                <p className="aleka-muted">
+                  Orders count every click on BEU Delivery or Free Delivery (Call) buttons.
+                </p>
+              </div>
+              <div className="aleka-pill-group">
+                {(['24h', '7d', '30d', 'all'] as const).map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    className={`aleka-pill${analyticsRange === r ? ' is-active' : ''}`}
+                    onClick={() => setAnalyticsRange(r)}
+                  >
+                    {r === 'all' ? 'All Time' : r.toUpperCase()}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  className="aleka-pill"
+                  onClick={() => loadAnalytics(analyticsRange)}
+                  disabled={analyticsLoading}
+                >
+                  {analyticsLoading ? '...' : 'Refresh'}
+                </button>
+              </div>
+            </div>
 
-                            <label className="aleka-field">
-                              <span>Replace Photo (optional)</span>
-                              <input
-                                type="file"
-                                accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
-                                onChange={(e) => {
-                                  const f = e.target.files?.[0] ?? null
-                                  setEditPostFile(f)
-                                  if (f) setEditRemoveImage(false)
-                                }}
-                              />
-                            </label>
+            {analyticsLoading && !analytics ? (
+              <p className="aleka-muted">Loading analytics...</p>
+            ) : analytics ? (
+              <>
+                <div className="aleka-kpi-grid">
+                  <div className="aleka-kpi-card">
+                    <span>Site Visits</span>
+                    <strong>{analytics.totals.totalVisits.toLocaleString()}</strong>
+                    <small>{analytics.totals.uniqueVisitors.toLocaleString()} unique visitors</small>
+                  </div>
+                  <div className="aleka-kpi-card">
+                    <span>Dish Clicks</span>
+                    <strong>{analytics.totals.totalDishClicks.toLocaleString()}</strong>
+                    <small>Menu items opened</small>
+                  </div>
+                  <div className="aleka-kpi-card is-highlight">
+                    <span>Total Orders</span>
+                    <strong>{analytics.totals.totalOrders.toLocaleString()}</strong>
+                    <small>
+                      BEU: {analytics.totals.beuOrders} · Free Delivery: {analytics.totals.callOrders}
+                    </small>
+                  </div>
+                  <div className="aleka-kpi-card">
+                    <span>Order Rate</span>
+                    <strong>{analytics.totals.conversionRate}%</strong>
+                    <small>Orders per visit</small>
+                  </div>
+                </div>
 
-                            {editPostPreview ? (
-                              <div className="aleka-img-preview">
-                                <img src={editPostPreview} alt="New preview" />
-                              </div>
-                            ) : (
-                              post.image_url &&
-                              !editRemoveImage && (
+                {(analytics.totals.generalBeuOrders > 0 ||
+                  analytics.totals.generalCallOrders > 0) && (
+                  <p className="aleka-muted aleka-note">
+                    General page-level order clicks (header, menu CTA, or contact section): BEU{' '}
+                    <strong>{analytics.totals.generalBeuOrders}</strong> · Free Delivery (Call){' '}
+                    <strong>{analytics.totals.generalCallOrders}</strong>
+                  </p>
+                )}
+
+                <div className="aleka-panel">
+                  <h3>Daily Activity (Addis Ababa Time)</h3>
+                  {analytics.dailyTrend.length === 0 ? (
+                    <p className="aleka-muted">No traffic recorded in this time range yet.</p>
+                  ) : (
+                    <div className="aleka-trend-list">
+                      {analytics.dailyTrend.map((day) => (
+                        <div className="aleka-trend-row" key={day.date}>
+                          <span className="aleka-trend-date">{day.date}</span>
+                          <div className="aleka-trend-bars">
+                            <div
+                              className="aleka-bar is-visit"
+                              style={{ width: `${Math.max(2, (day.visits / maxDailyValue) * 100)}%` }}
+                              title={`${day.visits} visits`}
+                            />
+                            <div
+                              className="aleka-bar is-order"
+                              style={{
+                                width: `${day.orders > 0 ? Math.max(2, (day.orders / maxDailyValue) * 100) : 0}%`,
+                              }}
+                              title={`${day.orders} orders`}
+                            />
+                          </div>
+                          <span className="aleka-trend-counts">
+                            {day.visits}v · {day.dish_clicks}c · <b>{day.orders}o</b>
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="aleka-panel">
+                  <h3>Performance by Dish</h3>
+                  {analytics.dishBreakdown.length === 0 ? (
+                    <p className="aleka-muted">No dish clicks recorded yet.</p>
+                  ) : (
+                    <div className="aleka-table-wrap">
+                      <table className="aleka-table">
+                        <thead>
+                          <tr>
+                            <th>Dish</th>
+                            <th>Category</th>
+                            <th>Clicks</th>
+                            <th>BEU Orders</th>
+                            <th>Free Delivery</th>
+                            <th>Total Orders</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {analytics.dishBreakdown.map((dish) => (
+                            <tr key={dish.dish_name}>
+                              <td>
+                                <strong>{dish.dish_name}</strong>
+                              </td>
+                              <td>
+                                {dish.category === 'meat'
+                                  ? 'የፍስክ'
+                                  : dish.category === 'fasting'
+                                    ? 'የጾም'
+                                    : '—'}
+                              </td>
+                              <td>{dish.clicks}</td>
+                              <td>{dish.beu_orders}</td>
+                              <td>{dish.call_orders}</td>
+                              <td>
+                                <strong>{dish.total_orders}</strong>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+
+                <div className="aleka-panel">
+                  <h3>Recent Orders (Latest 25)</h3>
+                  {analytics.recentEvents.length === 0 ? (
+                    <p className="aleka-muted">No orders recorded yet.</p>
+                  ) : (
+                    <ul className="aleka-event-list">
+                      {analytics.recentEvents.map((ev) => (
+                        <li key={ev.id}>
+                          <span className={`aleka-event-tag is-${ev.event_type}`}>
+                            {formatOrderLabel(ev.event_type)}
+                          </span>
+                          <span className="aleka-event-dish">
+                            {ev.dish_name || 'General order button'}
+                          </span>
+                          <span className="aleka-event-time">{formatDateTime(ev.created_at)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </>
+            ) : (
+              <p className="aleka-muted">Unable to load analytics.</p>
+            )}
+          </section>
+        )}
+
+        {/* === NEWSFEED (TIER 1 & TIER 2) === */}
+        {activeTab === 'newsfeed' && (
+          <section className="aleka-section">
+            <div className="aleka-split-grid">
+              <form className="aleka-panel aleka-form" onSubmit={handleCreatePost}>
+                <h2>Publish to Newsfeed</h2>
+                <p className="aleka-muted">
+                  Appears in the ምን አዲስ? glass panel on the homepage automatically.
+                </p>
+
+                <label className="aleka-field">
+                  <span>Title (optional)</span>
+                  <input
+                    type="text"
+                    value={newPostTitle}
+                    onChange={(e) => setNewPostTitle(e.target.value)}
+                    placeholder="e.g., የዛሬ ልዩ ማዕድ"
+                    maxLength={140}
+                  />
+                </label>
+
+                <label className="aleka-field">
+                  <span>Post Text</span>
+                  <textarea
+                    rows={4}
+                    value={newPostBody}
+                    onChange={(e) => setNewPostBody(e.target.value)}
+                    placeholder="Write an announcement, daily special, or update..."
+                    maxLength={2000}
+                  />
+                </label>
+
+                <label className="aleka-field">
+                  <span>Photo (optional, max 5 MB · stored in Vercel Blob)</span>
+                  <input
+                    ref={newFileInputRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
+                    onChange={(e) => setNewPostFile(e.target.files?.[0] ?? null)}
+                  />
+                </label>
+
+                {newPostPreview && (
+                  <div className="aleka-img-preview">
+                    <img src={newPostPreview} alt="Upload preview" />
+                    <button
+                      type="button"
+                      className="aleka-btn"
+                      onClick={() => {
+                        setNewPostFile(null)
+                        if (newFileInputRef.current) newFileInputRef.current.value = ''
+                      }}
+                    >
+                      Clear Photo
+                    </button>
+                  </div>
+                )}
+
+                <button type="submit" className="aleka-btn is-primary" disabled={postBusy}>
+                  {postBusy ? 'Publishing...' : 'Publish Post'}
+                </button>
+              </form>
+
+              <div className="aleka-panel">
+                <h2>Published Posts ({posts.length})</h2>
+                {postsLoading && posts.length === 0 ? (
+                  <p className="aleka-muted">Loading posts...</p>
+                ) : posts.length === 0 ? (
+                  <p className="aleka-muted">No newsfeed posts yet.</p>
+                ) : (
+                  <div className="aleka-stack">
+                    {posts.map((post) => {
+                      const isEditing = editingPostId === post.id
+                      return (
+                        <article className="aleka-item-card" key={post.id}>
+                          {isEditing ? (
+                            <form
+                              className="aleka-form"
+                              onSubmit={(e) => handleSavePostEdit(e, post.id)}
+                            >
+                              <label className="aleka-field">
+                                <span>Title</span>
+                                <input
+                                  type="text"
+                                  value={editPostTitle}
+                                  onChange={(e) => setEditPostTitle(e.target.value)}
+                                  maxLength={140}
+                                />
+                              </label>
+
+                              <label className="aleka-field">
+                                <span>Text</span>
+                                <textarea
+                                  rows={3}
+                                  value={editPostBody}
+                                  onChange={(e) => setEditPostBody(e.target.value)}
+                                  maxLength={2000}
+                                />
+                              </label>
+
+                              <label className="aleka-field">
+                                <span>Replace Photo (optional)</span>
+                                <input
+                                  type="file"
+                                  accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
+                                  onChange={(e) => {
+                                    const f = e.target.files?.[0] ?? null
+                                    setEditPostFile(f)
+                                    if (f) setEditRemoveImage(false)
+                                  }}
+                                />
+                              </label>
+
+                              {editPostPreview ? (
                                 <div className="aleka-img-preview">
-                                  <img src={post.image_url} alt={post.title || 'Post'} />
+                                  <img src={editPostPreview} alt="New preview" />
+                                </div>
+                              ) : (
+                                post.image_url &&
+                                !editRemoveImage && (
+                                  <div className="aleka-img-preview">
+                                    <img src={post.image_url} alt={post.title || 'Post'} />
+                                    <button
+                                      type="button"
+                                      className="aleka-btn is-danger"
+                                      onClick={() => setEditRemoveImage(true)}
+                                    >
+                                      Remove Current Photo
+                                    </button>
+                                  </div>
+                                )
+                              )}
+
+                              <div className="aleka-row-actions">
+                                <button
+                                  type="submit"
+                                  className="aleka-btn is-primary"
+                                  disabled={postBusy}
+                                >
+                                  {postBusy ? 'Saving...' : 'Save Changes'}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="aleka-btn"
+                                  onClick={cancelEditPost}
+                                  disabled={postBusy}
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            </form>
+                          ) : (
+                            <>
+                              {post.image_url && (
+                                <img
+                                  className="aleka-post-img"
+                                  src={post.image_url}
+                                  alt={post.title || 'Newsfeed photo'}
+                                />
+                              )}
+                              {post.title && <h3>{post.title}</h3>}
+                              {post.body && <p className="aleka-post-body">{post.body}</p>}
+                              <div className="aleka-item-foot">
+                                <small>
+                                  By {post.author} · {formatDateTime(post.created_at)}
+                                </small>
+                                <div className="aleka-row-actions">
+                                  <button
+                                    type="button"
+                                    className="aleka-btn"
+                                    onClick={() => startEditPost(post)}
+                                  >
+                                    Edit
+                                  </button>
                                   <button
                                     type="button"
                                     className="aleka-btn is-danger"
-                                    onClick={() => setEditRemoveImage(true)}
+                                    onClick={() => handleDeletePost(post.id)}
+                                    disabled={postBusy}
                                   >
-                                    Remove Current Photo
+                                    Delete
                                   </button>
                                 </div>
-                              )
-                            )}
+                              </div>
+                            </>
+                          )}
+                        </article>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          </section>
+        )}
 
-                            <div className="aleka-row-actions">
-                              <button
-                                type="submit"
-                                className="aleka-btn is-primary"
-                                disabled={postBusy}
-                              >
-                                {postBusy ? 'Saving...' : 'Save Changes'}
-                              </button>
-                              <button
-                                type="button"
-                                className="aleka-btn"
-                                onClick={cancelEditPost}
-                                disabled={postBusy}
-                              >
-                                Cancel
-                              </button>
-                            </div>
-                          </form>
-                        ) : (
-                          <>
-                            {post.image_url && (
-                              <img
-                                className="aleka-post-img"
-                                src={post.image_url}
-                                alt={post.title || 'Newsfeed photo'}
-                              />
-                            )}
-                            {post.title && <h3>{post.title}</h3>}
-                            {post.body && <p className="aleka-post-body">{post.body}</p>}
-                            <div className="aleka-item-foot">
-                              <small>
-                                By {post.author} · {formatDateTime(post.created_at)}
-                              </small>
+        {/* === MENU & PRICES (TIER 1 & TIER 2) === */}
+        {activeTab === 'menu' && (
+          <section className="aleka-section">
+            <div className="aleka-split-grid">
+              <form className="aleka-panel aleka-form" onSubmit={handleAddDish}>
+                <h2>Add New Dish</h2>
+                <p className="aleka-muted">
+                  Toggle BEU availability per dish and upload a thumbnail for hover, mobile rows, and
+                  the order popup.
+                </p>
+
+                <label className="aleka-field">
+                  <span>Category</span>
+                  <select
+                    value={newDishCategory}
+                    onChange={(e) => setNewDishCategory(e.target.value as 'meat' | 'fasting')}
+                  >
+                    <option value="meat">የፍስክ (Meat)</option>
+                    <option value="fasting">የጾም (Fasting)</option>
+                  </select>
+                </label>
+
+                <label className="aleka-field">
+                  <span>Dish Name</span>
+                  <input
+                    type="text"
+                    value={newDishName}
+                    onChange={(e) => setNewDishName(e.target.value)}
+                    placeholder="e.g., ሽሮ በሰላጣ"
+                    required
+                    maxLength={120}
+                  />
+                </label>
+
+                <label className="aleka-field">
+                  <span>Price</span>
+                  <input
+                    type="text"
+                    value={newDishPrice}
+                    onChange={(e) => setNewDishPrice(e.target.value)}
+                    placeholder="e.g., 450 ብር"
+                    required
+                    maxLength={40}
+                  />
+                </label>
+
+                <div className="aleka-checkbox-row">
+                  <label className="aleka-checkbox-label">
+                    <input
+                      type="checkbox"
+                      checked={newDishBeuAvailable}
+                      onChange={(e) => setNewDishBeuAvailable(e.target.checked)}
+                    />
+                    <span>BEU</span>
+                  </label>
+                  <small className="aleka-checkbox-hint">
+                    {newDishBeuAvailable
+                      ? 'BEU Delivery button will appear for this dish.'
+                      : 'Only the Free Delivery button will appear for this dish.'}
+                  </small>
+                </div>
+
+                {newDishBeuAvailable && (
+                  <label className="aleka-field">
+                    <span>BEU Delivery Link (optional — defaults to main store)</span>
+                    <input
+                      type="url"
+                      value={newDishBeuUrl}
+                      onChange={(e) => setNewDishBeuUrl(e.target.value)}
+                      placeholder="https://share.beudelivery.com/..."
+                    />
+                  </label>
+                )}
+
+                <label className="aleka-field">
+                  <span>Dish Thumbnail Photo (optional, max 5 MB · transparent PNG/WebP or JPG)</span>
+                  <input
+                    ref={newDishFileInputRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
+                    onChange={(e) => setNewDishFile(e.target.files?.[0] ?? null)}
+                  />
+                </label>
+
+                {newDishPreview && (
+                  <div className="aleka-thumb-preview-row">
+                    <img src={newDishPreview} alt="Dish thumbnail preview" />
+                    <button
+                      type="button"
+                      className="aleka-btn"
+                      onClick={() => {
+                        setNewDishFile(null)
+                        if (newDishFileInputRef.current) newDishFileInputRef.current.value = ''
+                      }}
+                    >
+                      Clear Thumbnail
+                    </button>
+                  </div>
+                )}
+
+                <button type="submit" className="aleka-btn is-primary" disabled={menuBusy}>
+                  {menuBusy ? 'Adding...' : 'Add Dish'}
+                </button>
+              </form>
+
+              <div className="aleka-panel">
+                <div className="aleka-section-head">
+                  <h2>Current Menu</h2>
+                  <div className="aleka-pill-group">
+                    <button
+                      type="button"
+                      className={`aleka-pill${menuCategoryFilter === 'meat' ? ' is-active' : ''}`}
+                      onClick={() => setMenuCategoryFilter('meat')}
+                    >
+                      የፍስክ ({menuItems.filter((i) => i.category === 'meat').length})
+                    </button>
+                    <button
+                      type="button"
+                      className={`aleka-pill${menuCategoryFilter === 'fasting' ? ' is-active' : ''}`}
+                      onClick={() => setMenuCategoryFilter('fasting')}
+                    >
+                      የጾም ({menuItems.filter((i) => i.category === 'fasting').length})
+                    </button>
+                  </div>
+                </div>
+
+                {menuLoading && menuItems.length === 0 ? (
+                  <p className="aleka-muted">Loading menu...</p>
+                ) : filteredMenu.length === 0 ? (
+                  <p className="aleka-muted">No dishes in this category.</p>
+                ) : (
+                  <div className="aleka-stack">
+                    {filteredMenu.map((item) => {
+                      const isEditing = editingDishId === item.id
+                      const beuOn = item.beu_available !== false
+                      return (
+                        <div className="aleka-item-card" key={item.id}>
+                          {isEditing ? (
+                            <form
+                              className="aleka-form"
+                              onSubmit={(e) => handleSaveDishEdit(e, item.id)}
+                            >
+                              <div className="aleka-inline-grid">
+                                <label className="aleka-field">
+                                  <span>Category</span>
+                                  <select
+                                    value={editDishCategory}
+                                    onChange={(e) =>
+                                      setEditDishCategory(e.target.value as 'meat' | 'fasting')
+                                    }
+                                  >
+                                    <option value="meat">የፍስክ</option>
+                                    <option value="fasting">የጾም</option>
+                                  </select>
+                                </label>
+                                <label className="aleka-field">
+                                  <span>Price</span>
+                                  <input
+                                    type="text"
+                                    value={editDishPrice}
+                                    onChange={(e) => setEditDishPrice(e.target.value)}
+                                    required
+                                  />
+                                </label>
+                              </div>
+
+                              <label className="aleka-field">
+                                <span>Dish Name</span>
+                                <input
+                                  type="text"
+                                  value={editDishName}
+                                  onChange={(e) => setEditDishName(e.target.value)}
+                                  required
+                                />
+                              </label>
+
+                              <div className="aleka-checkbox-row">
+                                <label className="aleka-checkbox-label">
+                                  <input
+                                    type="checkbox"
+                                    checked={editDishBeuAvailable}
+                                    onChange={(e) => setEditDishBeuAvailable(e.target.checked)}
+                                  />
+                                  <span>BEU</span>
+                                </label>
+                                <small className="aleka-checkbox-hint">
+                                  {editDishBeuAvailable
+                                    ? 'Available on BEU Delivery'
+                                    : 'Free Delivery only (BEU hidden)'}
+                                </small>
+                              </div>
+
+                              {editDishBeuAvailable && (
+                                <label className="aleka-field">
+                                  <span>BEU Delivery Link</span>
+                                  <input
+                                    type="url"
+                                    value={editDishBeuUrl}
+                                    onChange={(e) => setEditDishBeuUrl(e.target.value)}
+                                    placeholder={DEFAULT_BEU_URL}
+                                  />
+                                </label>
+                              )}
+
+                              <label className="aleka-field">
+                                <span>Upload / Replace Dish Thumbnail (optional)</span>
+                                <input
+                                  type="file"
+                                  accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
+                                  onChange={(e) => {
+                                    const f = e.target.files?.[0] ?? null
+                                    setEditDishFile(f)
+                                    if (f) setEditRemoveThumbnail(false)
+                                  }}
+                                />
+                              </label>
+
+                              {editDishPreview ? (
+                                <div className="aleka-thumb-preview-row">
+                                  <img src={editDishPreview} alt="New thumbnail preview" />
+                                  <button
+                                    type="button"
+                                    className="aleka-btn"
+                                    onClick={() => setEditDishFile(null)}
+                                  >
+                                    Clear Selection
+                                  </button>
+                                </div>
+                              ) : (
+                                item.thumbnail_url &&
+                                !editRemoveThumbnail && (
+                                  <div className="aleka-thumb-preview-row">
+                                    <img src={item.thumbnail_url} alt={item.name} />
+                                    <button
+                                      type="button"
+                                      className="aleka-btn is-danger"
+                                      onClick={() => setEditRemoveThumbnail(true)}
+                                    >
+                                      Remove Thumbnail
+                                    </button>
+                                  </div>
+                                )
+                              )}
+
+                              <div className="aleka-row-actions">
+                                <button
+                                  type="submit"
+                                  className="aleka-btn is-primary"
+                                  disabled={menuBusy}
+                                >
+                                  {menuBusy ? 'Saving...' : 'Save'}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="aleka-btn"
+                                  onClick={cancelEditDish}
+                                  disabled={menuBusy}
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            </form>
+                          ) : (
+                            <>
+                              <div className="aleka-dish-head">
+                                <div className="aleka-dish-title-wrap">
+                                  {item.thumbnail_url ? (
+                                    <img
+                                      className="aleka-dish-thumb"
+                                      src={item.thumbnail_url}
+                                      alt={item.name}
+                                    />
+                                  ) : (
+                                    <span
+                                      className="aleka-dish-thumb-empty"
+                                      title="Using default fork & plate icon"
+                                    >
+                                      No Photo
+                                    </span>
+                                  )}
+                                  <strong>{item.name}</strong>
+                                </div>
+                                <div className="aleka-dish-badges">
+                                  <span
+                                    className={`aleka-beu-badge ${beuOn ? 'is-on' : 'is-off'}`}
+                                  >
+                                    {beuOn ? 'BEU: ON' : 'BEU: OFF'}
+                                  </span>
+                                  <span className="aleka-price-pill">{item.price}</span>
+                                </div>
+                              </div>
+                              {beuOn ? (
+                                <a
+                                  className="aleka-link-preview"
+                                  href={item.beu_url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                >
+                                  {item.beu_url} ↗
+                                </a>
+                              ) : (
+                                <p className="aleka-muted">Free Delivery only (BEU button hidden)</p>
+                              )}
                               <div className="aleka-row-actions">
                                 <button
                                   type="button"
                                   className="aleka-btn"
-                                  onClick={() => startEditPost(post)}
+                                  onClick={() => startEditDish(item)}
                                 >
-                                  Edit
+                                  Edit Dish / Photo
                                 </button>
                                 <button
                                   type="button"
                                   className="aleka-btn is-danger"
-                                  onClick={() => handleDeletePost(post.id)}
-                                  disabled={postBusy}
+                                  onClick={() => handleDeleteDish(item)}
+                                  disabled={menuBusy}
                                 >
-                                  Delete
+                                  Remove
                                 </button>
                               </div>
-                            </div>
-                          </>
-                        )}
-                      </article>
-                    )
-                  })}
-                </div>
-              )}
+                            </>
+                          )}
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
-        </section>
-      )}
+          </section>
+        )}
 
-      {/* === MENU & PRICES (TIER 1 & TIER 2) === */}
-      {activeTab === 'menu' && (
-        <section className="aleka-section">
-          <div className="aleka-split-grid">
-            <form className="aleka-panel aleka-form" onSubmit={handleAddDish}>
-              <h2>Add New Dish</h2>
-              <p className="aleka-muted">
-                Upload a per-dish thumbnail for desktop hover, mobile rows, and the order popup.
-                Dishes without a photo use the fork &amp; plate icon.
-              </p>
-
-              <label className="aleka-field">
-                <span>Category</span>
-                <select
-                  value={newDishCategory}
-                  onChange={(e) => setNewDishCategory(e.target.value as 'meat' | 'fasting')}
-                >
-                  <option value="meat">የፍስክ (Meat)</option>
-                  <option value="fasting">የጾም (Fasting)</option>
-                </select>
-              </label>
-
-              <label className="aleka-field">
-                <span>Dish Name</span>
-                <input
-                  type="text"
-                  value={newDishName}
-                  onChange={(e) => setNewDishName(e.target.value)}
-                  placeholder="e.g., ሽሮ በሰላጣ"
-                  required
-                  maxLength={120}
-                />
-              </label>
-
-              <label className="aleka-field">
-                <span>Price</span>
-                <input
-                  type="text"
-                  value={newDishPrice}
-                  onChange={(e) => setNewDishPrice(e.target.value)}
-                  placeholder="e.g., 450 ብር"
-                  required
-                  maxLength={40}
-                />
-              </label>
-
-              <label className="aleka-field">
-                <span>BEU Delivery Link (optional — defaults to main store)</span>
-                <input
-                  type="url"
-                  value={newDishBeuUrl}
-                  onChange={(e) => setNewDishBeuUrl(e.target.value)}
-                  placeholder="https://share.beudelivery.com/..."
-                />
-              </label>
-
-              <label className="aleka-field">
-                <span>Dish Thumbnail Photo (optional, max 5 MB · transparent PNG/WebP or JPG)</span>
-                <input
-                  ref={newDishFileInputRef}
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
-                  onChange={(e) => setNewDishFile(e.target.files?.[0] ?? null)}
-                />
-              </label>
-
-              {newDishPreview && (
-                <div className="aleka-thumb-preview-row">
-                  <img src={newDishPreview} alt="Dish thumbnail preview" />
-                  <button
-                    type="button"
-                    className="aleka-btn"
-                    onClick={() => {
-                      setNewDishFile(null)
-                      if (newDishFileInputRef.current) newDishFileInputRef.current.value = ''
-                    }}
-                  >
-                    Clear Thumbnail
-                  </button>
-                </div>
-              )}
-
-              <button type="submit" className="aleka-btn is-primary" disabled={menuBusy}>
-                {menuBusy ? 'Adding...' : 'Add Dish'}
-              </button>
-            </form>
-
+        {/* === REVIEWS MODERATION (TIER 1 & TIER 2) === */}
+        {activeTab === 'reviews' && (
+          <section className="aleka-section">
             <div className="aleka-panel">
               <div className="aleka-section-head">
-                <h2>Current Menu</h2>
+                <div>
+                  <h2>Review Moderation</h2>
+                  <p className="aleka-muted">
+                    Hidden reviews stay archived here and can be unhidden anytime.
+                  </p>
+                </div>
                 <div className="aleka-pill-group">
-                  <button
-                    type="button"
-                    className={`aleka-pill${menuCategoryFilter === 'meat' ? ' is-active' : ''}`}
-                    onClick={() => setMenuCategoryFilter('meat')}
-                  >
-                    የፍስክ ({menuItems.filter((i) => i.category === 'meat').length})
-                  </button>
-                  <button
-                    type="button"
-                    className={`aleka-pill${menuCategoryFilter === 'fasting' ? ' is-active' : ''}`}
-                    onClick={() => setMenuCategoryFilter('fasting')}
-                  >
-                    የጾም ({menuItems.filter((i) => i.category === 'fasting').length})
-                  </button>
+                  {(['all', 'visible', 'hidden'] as const).map((f) => (
+                    <button
+                      key={f}
+                      type="button"
+                      className={`aleka-pill${reviewFilter === f ? ' is-active' : ''}`}
+                      onClick={() => setReviewFilter(f)}
+                    >
+                      {f === 'all'
+                        ? `All (${reviews.length})`
+                        : f === 'visible'
+                          ? `Visible (${reviews.filter((r) => !r.is_hidden).length})`
+                          : `Hidden (${reviews.filter((r) => r.is_hidden).length})`}
+                    </button>
+                  ))}
                 </div>
               </div>
 
-              {menuLoading && menuItems.length === 0 ? (
-                <p className="aleka-muted">Loading menu...</p>
-              ) : filteredMenu.length === 0 ? (
-                <p className="aleka-muted">No dishes in this category.</p>
+              {reviewsLoading && reviews.length === 0 ? (
+                <p className="aleka-muted">Loading reviews...</p>
+              ) : filteredReviews.length === 0 ? (
+                <p className="aleka-muted">No reviews match this filter.</p>
               ) : (
                 <div className="aleka-stack">
-                  {filteredMenu.map((item) => {
-                    const isEditing = editingDishId === item.id
-                    return (
-                      <div className="aleka-item-card" key={item.id}>
-                        {isEditing ? (
-                          <form
-                            className="aleka-form"
-                            onSubmit={(e) => handleSaveDishEdit(e, item.id)}
-                          >
-                            <div className="aleka-inline-grid">
-                              <label className="aleka-field">
-                                <span>Category</span>
-                                <select
-                                  value={editDishCategory}
-                                  onChange={(e) =>
-                                    setEditDishCategory(e.target.value as 'meat' | 'fasting')
-                                  }
-                                >
-                                  <option value="meat">የፍስክ</option>
-                                  <option value="fasting">የጾም</option>
-                                </select>
-                              </label>
-                              <label className="aleka-field">
-                                <span>Price</span>
-                                <input
-                                  type="text"
-                                  value={editDishPrice}
-                                  onChange={(e) => setEditDishPrice(e.target.value)}
-                                  required
-                                />
-                              </label>
-                            </div>
-
-                            <label className="aleka-field">
-                              <span>Dish Name</span>
-                              <input
-                                type="text"
-                                value={editDishName}
-                                onChange={(e) => setEditDishName(e.target.value)}
-                                required
-                              />
-                            </label>
-
-                            <label className="aleka-field">
-                              <span>BEU Delivery Link</span>
-                              <input
-                                type="url"
-                                value={editDishBeuUrl}
-                                onChange={(e) => setEditDishBeuUrl(e.target.value)}
-                                placeholder={DEFAULT_BEU_URL}
-                              />
-                            </label>
-
-                            <label className="aleka-field">
-                              <span>Upload / Replace Dish Thumbnail (optional)</span>
-                              <input
-                                type="file"
-                                accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
-                                onChange={(e) => {
-                                  const f = e.target.files?.[0] ?? null
-                                  setEditDishFile(f)
-                                  if (f) setEditRemoveThumbnail(false)
-                                }}
-                              />
-                            </label>
-
-                            {editDishPreview ? (
-                              <div className="aleka-thumb-preview-row">
-                                <img src={editDishPreview} alt="New thumbnail preview" />
-                                <button
-                                  type="button"
-                                  className="aleka-btn"
-                                  onClick={() => setEditDishFile(null)}
-                                >
-                                  Clear Selection
-                                </button>
-                              </div>
-                            ) : (
-                              item.thumbnail_url &&
-                              !editRemoveThumbnail && (
-                                <div className="aleka-thumb-preview-row">
-                                  <img src={item.thumbnail_url} alt={item.name} />
-                                  <button
-                                    type="button"
-                                    className="aleka-btn is-danger"
-                                    onClick={() => setEditRemoveThumbnail(true)}
-                                  >
-                                    Remove Thumbnail
-                                  </button>
-                                </div>
-                              )
-                            )}
-
-                            <div className="aleka-row-actions">
-                              <button
-                                type="submit"
-                                className="aleka-btn is-primary"
-                                disabled={menuBusy}
-                              >
-                                {menuBusy ? 'Saving...' : 'Save'}
-                              </button>
-                              <button
-                                type="button"
-                                className="aleka-btn"
-                                onClick={cancelEditDish}
-                                disabled={menuBusy}
-                              >
-                                Cancel
-                              </button>
-                            </div>
-                          </form>
-                        ) : (
-                          <>
-                            <div className="aleka-dish-head">
-                              <div className="aleka-dish-title-wrap">
-                                {item.thumbnail_url ? (
-                                  <img
-                                    className="aleka-dish-thumb"
-                                    src={item.thumbnail_url}
-                                    alt={item.name}
-                                  />
-                                ) : (
-                                  <span className="aleka-dish-thumb-empty" title="Using default fork & plate icon">
-                                    No Photo
-                                  </span>
-                                )}
-                                <strong>{item.name}</strong>
-                              </div>
-                              <span className="aleka-price-pill">{item.price}</span>
-                            </div>
-                            <a
-                              className="aleka-link-preview"
-                              href={item.beu_url}
-                              target="_blank"
-                              rel="noreferrer"
-                            >
-                              {item.beu_url} ↗
-                            </a>
-                            <div className="aleka-row-actions">
-                              <button
-                                type="button"
-                                className="aleka-btn"
-                                onClick={() => startEditDish(item)}
-                              >
-                                Edit Dish / Photo
-                              </button>
-                              <button
-                                type="button"
-                                className="aleka-btn is-danger"
-                                onClick={() => handleDeleteDish(item)}
-                                disabled={menuBusy}
-                              >
-                                Remove
-                              </button>
-                            </div>
-                          </>
-                        )}
-                      </div>
-                    )
-                  })}
-                </div>
-              )}
-            </div>
-          </div>
-        </section>
-      )}
-
-      {/* === REVIEWS MODERATION (TIER 1 & TIER 2) === */}
-      {activeTab === 'reviews' && (
-        <section className="aleka-section">
-          <div className="aleka-panel">
-            <div className="aleka-section-head">
-              <div>
-                <h2>Review Moderation</h2>
-                <p className="aleka-muted">
-                  Hidden reviews stay archived here and can be unhidden anytime.
-                </p>
-              </div>
-              <div className="aleka-pill-group">
-                {(['all', 'visible', 'hidden'] as const).map((f) => (
-                  <button
-                    key={f}
-                    type="button"
-                    className={`aleka-pill${reviewFilter === f ? ' is-active' : ''}`}
-                    onClick={() => setReviewFilter(f)}
-                  >
-                    {f === 'all'
-                      ? `All (${reviews.length})`
-                      : f === 'visible'
-                        ? `Visible (${reviews.filter((r) => !r.is_hidden).length})`
-                        : `Hidden (${reviews.filter((r) => r.is_hidden).length})`}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {reviewsLoading && reviews.length === 0 ? (
-              <p className="aleka-muted">Loading reviews...</p>
-            ) : filteredReviews.length === 0 ? (
-              <p className="aleka-muted">No reviews match this filter.</p>
-            ) : (
-              <div className="aleka-stack">
-                {filteredReviews.map((item) => (
-                  <article
-                    className={`aleka-item-card${item.is_hidden ? ' is-muted' : ''}`}
-                    key={item.id}
-                  >
-                    <div className="aleka-dish-head">
-                      <div>
-                        <strong>{item.name}</strong>{' '}
-                        <small className="aleka-muted">
-                          #{String(item.index).padStart(2, '0')} · {formatDateTime(item.created_at)}
-                        </small>
-                      </div>
-                      <span
-                        className={`aleka-status-badge ${item.is_hidden ? 'is-hidden' : 'is-visible'}`}
-                      >
-                        {item.is_hidden ? 'Hidden' : 'Visible'}
-                      </span>
-                    </div>
-                    <p className="aleka-post-body">“{item.review}”</p>
-                    <div className="aleka-row-actions">
-                      <button
-                        type="button"
-                        className={`aleka-btn ${item.is_hidden ? 'is-primary' : 'is-danger'}`}
-                        onClick={() => handleToggleReviewVisibility(item)}
-                        disabled={reviewBusyId === item.id}
-                      >
-                        {reviewBusyId === item.id
-                          ? 'Updating...'
-                          : item.is_hidden
-                            ? 'Unhide Review'
-                            : 'Hide Review'}
-                      </button>
-                    </div>
-                  </article>
-                ))}
-              </div>
-            )}
-          </div>
-        </section>
-      )}
-
-      {/* === TIER 2 ADMINS (TIER 1 ONLY) === */}
-      {isTier1 && activeTab === 'admins' && (
-        <section className="aleka-section">
-          <div className="aleka-split-grid">
-            <form className="aleka-panel aleka-form" onSubmit={handleCreateTier2Admin}>
-              <h2>Appoint Tier 2 Admin</h2>
-              <p className="aleka-muted">
-                Tier 2 admins can manage the Newsfeed, Menu/Prices/Thumbnails/BEU links, and
-                Hide/Unhide reviews. They cannot view analytics or manage other admins.
-              </p>
-
-              <label className="aleka-field">
-                <span>Username (3–32 chars, letters/numbers/._-)</span>
-                <input
-                  type="text"
-                  value={newAdminUsername}
-                  onChange={(e) => setNewAdminUsername(e.target.value)}
-                  placeholder="e.g., manager1"
-                  required
-                  minLength={3}
-                  maxLength={32}
-                />
-              </label>
-
-              <label className="aleka-field">
-                <span>Password (min 6 characters)</span>
-                <input
-                  type="password"
-                  value={newAdminPassword}
-                  onChange={(e) => setNewAdminPassword(e.target.value)}
-                  placeholder="Enter initial password"
-                  required
-                  minLength={6}
-                />
-              </label>
-
-              <button type="submit" className="aleka-btn is-primary" disabled={adminBusy}>
-                {adminBusy ? 'Appointing...' : 'Appoint Tier 2 Admin'}
-              </button>
-            </form>
-
-            <div className="aleka-panel">
-              <h2>Appointed Tier 2 Admins ({admins.length})</h2>
-              {adminsLoading && admins.length === 0 ? (
-                <p className="aleka-muted">Loading admins...</p>
-              ) : admins.length === 0 ? (
-                <p className="aleka-muted">No Tier 2 admins appointed yet.</p>
-              ) : (
-                <div className="aleka-stack">
-                  {admins.map((admin) => (
-                    <div className="aleka-item-card" key={admin.id}>
+                  {filteredReviews.map((item) => (
+                    <article
+                      className={`aleka-item-card${item.is_hidden ? ' is-muted' : ''}`}
+                      key={item.id}
+                    >
                       <div className="aleka-dish-head">
                         <div>
-                          <strong>{admin.username}</strong>
-                          <div>
-                            <small className="aleka-muted">
-                              Appointed by {admin.created_by} · {formatDateTime(admin.created_at)}
-                            </small>
-                          </div>
+                          <strong>{item.name}</strong>{' '}
+                          <small className="aleka-muted">
+                            #{String(item.index).padStart(2, '0')} · {formatDateTime(item.created_at)}
+                          </small>
                         </div>
+                        <span
+                          className={`aleka-status-badge ${item.is_hidden ? 'is-hidden' : 'is-visible'}`}
+                        >
+                          {item.is_hidden ? 'Hidden' : 'Visible'}
+                        </span>
+                      </div>
+                      <p className="aleka-post-body">“{item.review}”</p>
+                      <div className="aleka-row-actions">
                         <button
                           type="button"
-                          className="aleka-btn is-danger"
-                          onClick={() => handleRemoveTier2Admin(admin)}
-                          disabled={adminBusy}
+                          className={`aleka-btn ${item.is_hidden ? 'is-primary' : 'is-danger'}`}
+                          onClick={() => handleToggleReviewVisibility(item)}
+                          disabled={reviewBusyId === item.id}
                         >
-                          Revoke
+                          {reviewBusyId === item.id
+                            ? 'Updating...'
+                            : item.is_hidden
+                              ? 'Unhide Review'
+                              : 'Hide Review'}
                         </button>
                       </div>
-                    </div>
+                    </article>
                   ))}
                 </div>
               )}
             </div>
-          </div>
-        </section>
-      )}
+          </section>
+        )}
+
+        {/* === TIER 2 ADMINS (TIER 1 ONLY) === */}
+        {isTier1 && activeTab === 'admins' && (
+          <section className="aleka-section">
+            <div className="aleka-split-grid">
+              <form className="aleka-panel aleka-form" onSubmit={handleCreateTier2Admin}>
+                <h2>Appoint Tier 2 Admin</h2>
+                <p className="aleka-muted">
+                  Tier 2 admins can manage the Newsfeed, Menu/Prices/Thumbnails/BEU toggles, and
+                  Hide/Unhide reviews. All of their actions are logged in the Tier 2 Activity tab.
+                </p>
+
+                <label className="aleka-field">
+                  <span>Username (3–32 chars, letters/numbers/._-)</span>
+                  <input
+                    type="text"
+                    value={newAdminUsername}
+                    onChange={(e) => setNewAdminUsername(e.target.value)}
+                    placeholder="e.g., manager1"
+                    required
+                    minLength={3}
+                    maxLength={32}
+                  />
+                </label>
+
+                <label className="aleka-field">
+                  <span>Password (min 6 characters)</span>
+                  <input
+                    type="password"
+                    value={newAdminPassword}
+                    onChange={(e) => setNewAdminPassword(e.target.value)}
+                    placeholder="Enter initial password"
+                    required
+                    minLength={6}
+                  />
+                </label>
+
+                <button type="submit" className="aleka-btn is-primary" disabled={adminBusy}>
+                  {adminBusy ? 'Appointing...' : 'Appoint Tier 2 Admin'}
+                </button>
+              </form>
+
+              <div className="aleka-panel">
+                <h2>Appointed Tier 2 Admins ({admins.length})</h2>
+                {adminsLoading && admins.length === 0 ? (
+                  <p className="aleka-muted">Loading admins...</p>
+                ) : admins.length === 0 ? (
+                  <p className="aleka-muted">No Tier 2 admins appointed yet.</p>
+                ) : (
+                  <div className="aleka-stack">
+                    {admins.map((admin) => (
+                      <div className="aleka-item-card" key={admin.id}>
+                        <div className="aleka-dish-head">
+                          <div>
+                            <strong>{admin.username}</strong>
+                            <div>
+                              <small className="aleka-muted">
+                                Appointed by {admin.created_by} · {formatDateTime(admin.created_at)}
+                              </small>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            className="aleka-btn is-danger"
+                            onClick={() => handleRemoveTier2Admin(admin)}
+                            disabled={adminBusy}
+                          >
+                            Revoke
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* === TIER 2 ACTIVITY LOG (TIER 1 ONLY) === */}
+        {isTier1 && activeTab === 'activity' && (
+          <section className="aleka-section">
+            <div className="aleka-panel">
+              <div className="aleka-section-head">
+                <div>
+                  <h2>Tier 2 Admin Activity Log</h2>
+                  <p className="aleka-muted">
+                    Every Menu, Newsfeed, and Review change made by a Tier 2 editor with exact
+                    Addis Ababa timestamps.
+                  </p>
+                </div>
+                <div className="aleka-activity-controls">
+                  <div className="aleka-pill-group">
+                    {(['all', 'menu', 'newsfeed', 'reviews'] as const).map((sec) => (
+                      <button
+                        key={sec}
+                        type="button"
+                        className={`aleka-pill${activitySection === sec ? ' is-active' : ''}`}
+                        onClick={() => setActivitySection(sec)}
+                      >
+                        {sec === 'all' ? 'All' : formatSectionLabel(sec)}
+                      </button>
+                    ))}
+                  </div>
+
+                  {activityAdmins.length > 0 && (
+                    <select
+                      className="aleka-activity-select"
+                      aria-label="Filter by Tier 2 admin"
+                      value={activityAdminFilter}
+                      onChange={(e) => setActivityAdminFilter(e.target.value)}
+                    >
+                      <option value="all">All Tier 2 Admins</option>
+                      {activityAdmins.map((username) => (
+                        <option key={username} value={username}>
+                          {username}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+
+                  <button
+                    type="button"
+                    className="aleka-pill"
+                    onClick={() => loadActivity(activitySection, activityAdminFilter)}
+                    disabled={activityLoading}
+                  >
+                    {activityLoading ? '...' : 'Refresh'}
+                  </button>
+                </div>
+              </div>
+
+              {activityLoading && activityLogs.length === 0 ? (
+                <p className="aleka-muted">Loading Tier 2 activity logs...</p>
+              ) : activityLogs.length === 0 ? (
+                <p className="aleka-muted">
+                  No Tier 2 admin actions recorded for this filter yet.
+                </p>
+              ) : (
+                <div className="aleka-activity-list">
+                  {activityLogs.map((log) => (
+                    <article className="aleka-activity-card" key={log.id}>
+                      <div className="aleka-activity-head">
+                        <div className="aleka-activity-left">
+                          <span className="aleka-activity-admin">{log.admin_username}</span>
+                          <span className={`aleka-activity-section is-${log.section}`}>
+                            {formatSectionLabel(log.section)}
+                          </span>
+                          <strong className="aleka-activity-action">{log.action}</strong>
+                        </div>
+                        <time className="aleka-activity-time" dateTime={log.created_at}>
+                          {formatDateTime(log.created_at)}
+                        </time>
+                      </div>
+                      {log.target_label && (
+                        <div className="aleka-activity-target">{log.target_label}</div>
+                      )}
+                      {log.details && <p className="aleka-activity-details">{log.details}</p>}
+                    </article>
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+      </div>
     </div>
   )
 }

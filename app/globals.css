@@ -2956,7 +2956,1036 @@ footer > small { grid-column: 1 / -1; padding-top: 18px; border-top: 1px solid #
   }
 }
 
-@media(prefers-reduced-motion: reduce) {
-  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
-  .reveal, .dish-row, .section-intro-art img { opacity: 1; transform: none; }
+/* ==========================================================================
+   HEADER "ይዘዙ" DROPDOWN (FREE DELIVERY + BEU), MAPS ICON & TAP-TO-ORDER HINT
+   ========================================================================== */
+.nav-order-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.site-header nav button.nav-order {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.nav-order-caret {
+  display: inline-block;
+  font-size: 11px;
+  line-height: 1;
+  transition: transform .2s ease;
+}
+
+.nav-order.is-open .nav-order-caret {
+  transform: rotate(180deg);
+}
+
+.nav-order-dropdown {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  min-width: 192px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-radius: 16px;
+  border: 1px solid rgba(235, 194, 142, 0.34);
+  background: rgba(28, 14, 7, 0.94);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.52);
+  backdrop-filter: blur(14px);
+  z-index: 120;
+  animation: nav-order-pop .18s cubic-bezier(.22, 1, .36, 1) both;
+}
+
+@keyframes nav-order-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.site-header nav .nav-order-dropdown a.nav-order-option {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 14px;
+  border-radius: 11px;
+  font-size: 13.5px;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background .18s ease, color .18s ease, border-color .18s ease, transform .18s ease;
+}
+
+.site-header nav .nav-order-dropdown a.nav-order-option.is-call {
+  border: 1px solid rgba(166, 201, 0, 0.65);
+  background: var(--lime);
+  color: #1f140a;
+}
+
+.site-header nav .nav-order-dropdown a.nav-order-option.is-call:hover {
+  background: #b8df00;
+  color: #1f140a;
+  transform: translateY(-1px);
+}
+
+.site-header nav .nav-order-dropdown a.nav-order-option.is-beu {
+  border: 1px solid rgba(235, 194, 142, 0.36);
+  background: rgba(54, 28, 14, 0.78);
+  color: #fff3e2;
+}
+
+.site-header nav .nav-order-dropdown a.nav-order-option.is-beu:hover {
+  border-color: #e8b878;
+  background: rgba(82, 42, 20, 0.92);
+  color: #fff3e2;
+  transform: translateY(-1px);
+}
+
+/* Maps Button Location Pin Icon */
+.maps-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.location-icon {
+  flex: none;
+}
+
+/* Tap-to-Order Hint Above Food Lists ("ለማዘዝ ይጫኑ") */
+.menu-list-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  align-self: flex-start;
+  margin-bottom: 14px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(235, 194, 142, 0.34);
+  background: rgba(34, 17, 9, 0.68);
+  color: #fff3e2;
+  font-size: clamp(14.5px, 1.45vw, 17px);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  backdrop-filter: blur(8px);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.24);
+}
+
+.touch-pointer-icon {
+  flex: none;
+  color: var(--lime);
+  animation: touch-hint-bob 1.9s ease-in-out infinite;
+}
+
+@keyframes touch-hint-bob {
+  0%, 100% {
+    transform: translateY(0) scale(1);
+  }
+  50% {
+    transform: translateY(-2.5px) scale(1.06);
+  }
+}
+
+@media (max-width: 800px) {
+  .nav-order-wrap {
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+  }
+
+  .nav-order-dropdown {
+    position: static;
+    width: 100%;
+    min-width: 0;
+    margin-top: 8px;
+    box-shadow: none;
+  }
+}
+
+/* ALEKA ADMIN — BEU CHECKBOX, DISH BADGES & TIER 2 ACTIVITY LOG */
+.aleka-checkbox-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(235, 194, 142, 0.26);
+  background: rgba(18, 9, 4, 0.58);
+}
+
+.aleka-checkbox-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  color: #fff3e2;
+  font-size: 14.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  user-select: none;
+}
+
+.aleka-checkbox-label input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  cursor: pointer;
+  accent-color: var(--lime);
+}
+
+.aleka-checkbox-hint {
+  color: #cbb08e;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.aleka-dish-badges {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.aleka-beu-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+}
+
+.aleka-beu-badge.is-on {
+  border: 1px solid rgba(166, 201, 0, 0.55);
+  background: rgba(166, 201, 0, 0.16);
+  color: #e6ff96;
+}
+
+.aleka-beu-badge.is-off {
+  border: 1px solid rgba(235, 194, 142, 0.28);
+  background: rgba(16, 8, 4, 0.55);
+  color: #c2a684;
+}
+
+/* Tier 2 Activity Tab (Tier 1 Only) */
+.aleka-activity-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.aleka-activity-select {
+  padding: 8px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(235, 194, 142, 0.3);
+  background: rgba(20, 10, 5, 0.85);
+  color: #fff3e2;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.aleka-activity-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.aleka-activity-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  border: 1px solid rgba(235, 194, 142, 0.2);
+  background: rgba(20, 10, 5, 0.56);
+}
+
+.aleka-activity-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.aleka-activity-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.aleka-activity-admin {
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(232, 184, 120, 0.44);
+  background: rgba(212, 138, 56, 0.18);
+  color: #f8d8a8;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.aleka-activity-section {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.aleka-activity-section.is-menu {
+  border: 1px solid rgba(166, 201, 0, 0.45);
+  background: rgba(166, 201, 0, 0.14);
+  color: #e4ff90;
+}
+
+.aleka-activity-section.is-newsfeed {
+  border: 1px solid rgba(235, 194, 142, 0.45);
+  background: rgba(235, 194, 142, 0.14);
+  color: #ffe4be;
+}
+
+.aleka-activity-section.is-reviews {
+  border: 1px solid rgba(242, 140, 92, 0.48);
+  background: rgba(242, 140, 92, 0.16);
+  color: #ffd0b8;
+}
+
+.aleka-activity-action {
+  color: #fff3e2;
+  font-size: 14px;
+}
+
+.aleka-activity-time {
+  color: #cbb08e;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.aleka-activity-target {
+  color: #f6e1c4;
+  font-size: 14.5px;
+  font-weight: 700;
+}
+
+.aleka-activity-details {
+  margin: 0;
+  color: #cbb08e;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* ==========================================================================
+   FREE DELIVERY PHONE ICON ALIGNMENT & HERO QUICKLINKS
+   ========================================================================== */
+.order-options a.free-delivery-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.order-options a.free-delivery-btn .phone-icon {
+  flex: none;
+}
+
+.hero-quicklinks {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+/* ==========================================================================
+   ANIMATED PWA DOWNLOAD BUTTON (CIRCLE → ARROW → DOUBLE BOUNCE / 6s PAUSE)
+   ========================================================================== */
+.pwa-download-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 8px 16px 8px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(235, 194, 142, 0.38);
+  background: rgba(34, 17, 9, 0.78);
+  color: #fff3e2;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  backdrop-filter: blur(12px);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.3);
+  transition: transform .2s ease, background .2s ease, border-color .2s ease, box-shadow .2s ease;
+}
+
+.pwa-download-btn:hover:not(:disabled) {
+  transform: translateY(-1.5px);
+  border-color: rgba(166, 201, 0, 0.72);
+  background: rgba(48, 24, 12, 0.92);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.42);
+}
+
+.pwa-download-btn:active:not(:disabled) {
+  transform: translateY(0) scale(0.98);
+}
+
+.pwa-download-btn:disabled {
+  opacity: 0.7;
+  cursor: wait;
+}
+
+.pwa-download-btn.is-hero {
+  padding: 9px 18px 9px 11px;
+  border-color: rgba(166, 201, 0, 0.56);
+  background: rgba(28, 14, 7, 0.76);
+}
+
+.pwa-download-btn.is-header {
+  padding: 6px 13px 6px 8px;
+  font-size: 13px;
+}
+
+.pwa-download-btn.is-admin {
+  border-color: rgba(166, 201, 0, 0.55);
+  background: rgba(24, 13, 6, 0.84);
+}
+
+.pwa-dl-icon-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  color: var(--lime, #a6c900);
+}
+
+.pwa-download-btn.is-header .pwa-dl-icon-wrap {
+  width: 24px;
+  height: 24px;
+}
+
+.pwa-dl-svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+/* Step 1: Circle draws cleanly around the icon */
+.pwa-dl-circle {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: pwa-draw-stroke 0.65s cubic-bezier(0.32, 0, 0.2, 1) 0.08s forwards;
+}
+
+/* Step 2: Arrow stem, arrowhead & base tray draw inside the circle */
+.pwa-dl-arrow-stem {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: pwa-draw-stroke 0.34s cubic-bezier(0.22, 1, 0.36, 1) 0.62s forwards;
+}
+
+.pwa-dl-arrow-head {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: pwa-draw-stroke 0.34s cubic-bezier(0.22, 1, 0.36, 1) 0.86s forwards;
+}
+
+.pwa-dl-tray {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  stroke-opacity: 0.85;
+  animation: pwa-draw-stroke 0.28s ease-out 1.05s forwards;
+}
+
+/* Step 3: Idle animation — 2 quick downward bounces (~0.7s) + 6s rest = 6.7s loop */
+.pwa-dl-arrow-group {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: pwa-arrow-double-bounce 6.7s ease-in-out 1.5s infinite;
+}
+
+@keyframes pwa-draw-stroke {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes pwa-arrow-double-bounce {
+  0% {
+    transform: translateY(0);
+  }
+  2.6% {
+    transform: translateY(3.8px);
+  }
+  5.2% {
+    transform: translateY(0);
+  }
+  7.8% {
+    transform: translateY(3.8px);
+  }
+  10.5% {
+    transform: translateY(0);
+  }
+  100% {
+    transform: translateY(0);
+  }
+}
+
+.pwa-dl-label {
+  display: inline-block;
+}
+
+/* ==========================================================================
+   PWA INSTALL GUIDE MODAL (iOS / ANDROID / WINDOWS FALLBACK)
+   ========================================================================== */
+.pwa-guide-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 260;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(12, 6, 3, 0.78);
+  backdrop-filter: blur(10px);
+  animation: pwa-modal-fade 0.2s ease both;
+}
+
+@keyframes pwa-modal-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.pwa-guide-modal {
+  position: relative;
+  width: min(440px, 100%);
+  padding: 26px 24px 22px;
+  border-radius: 22px;
+  border: 1px solid rgba(235, 194, 142, 0.34);
+  background: linear-gradient(160deg, rgba(44, 22, 11, 0.96), rgba(22, 11, 5, 0.98));
+  color: #fff3e2;
+  box-shadow: 0 26px 64px rgba(0, 0, 0, 0.62);
+}
+
+.pwa-guide-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 1px solid rgba(235, 194, 142, 0.28);
+  background: rgba(20, 10, 5, 0.7);
+  color: #fff3e2;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background .18s ease, border-color .18s ease;
+}
+
+.pwa-guide-close:hover {
+  border-color: #e8b878;
+  background: rgba(68, 34, 16, 0.9);
+}
+
+.pwa-guide-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 18px;
+  padding-right: 34px;
+}
+
+.pwa-guide-icon {
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+  border: 1px solid rgba(235, 194, 142, 0.3);
+  object-fit: cover;
+  flex: none;
+}
+
+.pwa-guide-eyebrow {
+  display: block;
+  margin-bottom: 4px;
+  color: #e8b878;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.pwa-guide-head h3 {
+  margin: 0;
+  font-size: 20px;
+  color: #fff5e6;
+}
+
+.pwa-guide-body p {
+  margin: 0 0 12px;
+  color: #e9d2b5;
+  font-size: 14.5px;
+  line-height: 1.55;
+}
+
+.pwa-guide-steps {
+  margin: 0 0 20px;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: #f8e7cf;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.pwa-guide-steps strong {
+  color: #ffffff;
+}
+
+.pwa-key-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  padding: 1px 7px;
+  margin: 0 2px;
+  border-radius: 6px;
+  border: 1px solid rgba(235, 194, 142, 0.42);
+  background: rgba(255, 243, 226, 0.1);
+  color: #fff3e2;
+  font-size: 13px;
+  font-weight: 800;
+  vertical-align: baseline;
+}
+
+.pwa-guide-done-btn {
+  width: 100%;
+  padding: 12px 18px;
+  border-radius: 12px;
+  border: 1px solid rgba(166, 201, 0, 0.65);
+  background: var(--lime, #a6c900);
+  color: #1f140a;
+  font-family: inherit;
+  font-size: 14.5px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background .18s ease, transform .18s ease;
+}
+
+.pwa-guide-done-btn:hover {
+  background: #b8df00;
+  transform: translateY(-1px);
+}
+
+/* 
+   ALEKA ADMIN — LIVE BADGE, LOGIN FOOTER & TIER 1 DOWNLOAD VISIBILITY PANEL
+    */
+.aleka-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.aleka-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(166, 201, 0, 0.5);
+  background: rgba(166, 201, 0, 0.14);
+  color: #e6ff96;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.aleka-live-pill i {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--lime, #a6c900);
+  box-shadow: 0 0 0 0 rgba(166, 201, 0, 0.7);
+  animation: aleka-live-pulse 2.2s ease-out infinite;
+}
+
+@keyframes aleka-live-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(166, 201, 0, 0.72);
+  }
+  70% {
+    box-shadow: 0 0 0 7px rgba(166, 201, 0, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(166, 201, 0, 0);
+  }
+}
+
+.aleka-login-footer {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.aleka-settings-panel {
+  margin-bottom: 22px;
+}
+
+.aleka-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.aleka-setting-toggle {
+  cursor: pointer;
+  transition: border-color .18s ease, background .18s ease;
+}
+
+.aleka-setting-toggle:hover {
+  border-color: rgba(166, 201, 0, 0.55);
+  background: rgba(28, 14, 7, 0.74);
+}
+
+@media (max-width: 800px) {
+  .site-header nav .pwa-download-btn.is-header {
+    width: 100%;
+    padding: 10px 16px;
+  }
+
+  .aleka-settings-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* 
+   FRAMELESS DOWNLOAD BUTTON (TOP CENTER HERO) & 10m "ጨዋታዎች" BUTTON
+    */
+.hero-download-top {
+  position: absolute;
+  top: clamp(20px, 3.5vh, 38px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 25;
+  display: flex;
+  justify-content: center;
+}
+
+.pwa-download-btn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 4px 6px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  color: #fff3e2;
+  font-family: inherit;
+  line-height: 1.1;
+  cursor: pointer;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.55);
+  transition: transform .2s ease, opacity .2s ease;
+}
+
+.pwa-download-btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+  border: none;
+  background: transparent;
+  box-shadow: none;
+}
+
+.pwa-download-btn:active:not(:disabled) {
+  transform: translateY(0) scale(0.97);
+}
+
+.pwa-download-btn.is-hero-top,
+.pwa-download-btn.is-admin {
+  padding: 4px 6px;
+  border: none;
+  background: transparent;
+}
+
+.pwa-dl-main {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 11px;
+}
+
+.pwa-dl-icon-wrap {
+  width: 40px;
+  height: 40px;
+  color: var(--lime, #a6c900);
+  filter: drop-shadow(0 2px 10px rgba(0, 0, 0, 0.45));
+}
+
+.pwa-dl-label {
+  font-size: clamp(20px, 2.2vw, 26px);
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  color: #fff6ea;
+}
+
+.pwa-dl-sub {
+  font-size: clamp(11.5px, 1.1vw, 13px);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: rgba(255, 243, 226, 0.86);
+}
+
+/* Compact header variant when scrolled */
+.pwa-download-btn.is-header {
+  flex-direction: row;
+  padding: 4px 6px;
+  border: none;
+  background: transparent;
+}
+
+.pwa-download-btn.is-header .pwa-dl-main {
+  gap: 7px;
+}
+
+.pwa-download-btn.is-header .pwa-dl-icon-wrap {
+  width: 24px;
+  height: 24px;
+}
+
+.pwa-download-btn.is-header .pwa-dl-label {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+/* Compact admin topbar variant */
+.pwa-download-btn.is-admin .pwa-dl-icon-wrap {
+  width: 32px;
+  height: 32px;
+}
+
+.pwa-download-btn.is-admin .pwa-dl-label {
+  font-size: 18px;
+}
+
+.pwa-download-btn.is-admin .pwa-dl-sub {
+  font-size: 11px;
+}
+
+/* "ጨዋታዎች" Button (appears next to አስተያየት ይስጡ only within 10m radius) */
+.hero-chewata-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 11px 22px;
+  border-radius: 999px;
+  border: 1px solid rgba(166, 201, 0, 0.72);
+  background: rgba(28, 14, 7, 0.78);
+  color: #fff3e2;
+  font-size: 14.5px;
+  font-weight: 700;
+  text-decoration: none;
+  letter-spacing: 0.02em;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.32);
+  transition: transform .2s ease, background .2s ease, border-color .2s ease, color .2s ease;
+}
+
+.hero-chewata-btn:hover {
+  transform: translateY(-2px);
+  background: var(--lime, #a6c900);
+  border-color: var(--lime, #a6c900);
+  color: #1f140a;
+}
+
+.hero-chewata-btn .controller-icon {
+  flex: none;
+  color: var(--lime, #a6c900);
+  transition: color .2s ease;
+}
+
+.hero-chewata-btn:hover .controller-icon {
+  color: #1f140a;
+}
+
+@media (max-width: 800px) {
+  .hero-download-top {
+    top: 18px;
+  }
+
+  .pwa-dl-icon-wrap {
+    width: 34px;
+    height: 34px;
+  }
+
+  .pwa-dl-label {
+    font-size: 19px;
+  }
+
+  .pwa-dl-sub {
+    font-size: 11.5px;
+  }
+
+  .site-header nav .pwa-download-btn.is-header {
+    width: 100%;
+    padding: 8px 0;
+  }
+}
+
+/* 
+   ALEKA ADMIN — MATCH PUBLIC SITE WARM AMBIENT BACKDROP & GLASS THEME
+   */
+.aleka-shell {
+  position: relative;
+  min-height: 100vh;
+  width: 100%;
+  overflow-x: clip;
+  background: transparent;
+  color: #fff3e2;
+  --gradient-stop-0: rgb(248 232 208);
+  --gradient-stop-1: rgb(232 184 122);
+  --gradient-stop-2: rgb(192 118 56);
+  --gradient-stop-3: rgb(104 56 30);
+  --gradient-stop-4: rgb(38 20 12);
+}
+
+.aleka-shell .ambient-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  background:
+    radial-gradient(circle at 18% 12%, rgba(232, 184, 122, 0.28), transparent 46%),
+    radial-gradient(circle at 84% 22%, rgba(192, 118, 56, 0.24), transparent 48%),
+    linear-gradient(
+      165deg,
+      rgba(104, 56, 30, 0.96) 0%,
+      rgba(62, 31, 16, 0.98) 48%,
+      rgba(32, 16, 9, 1) 100%
+    );
+}
+
+.aleka-shell .site-vignette {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.aleka-shell .aleka-login-wrap,
+.aleka-shell .aleka-container {
+  position: relative;
+  z-index: 2;
+  background: transparent;
+}
+
+.aleka-shell .aleka-login-card,
+.aleka-shell .aleka-panel,
+.aleka-shell .aleka-kpi-card {
+  border-color: rgba(235, 194, 142, 0.3);
+  background: rgba(30, 15, 8, 0.72);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.38);
+}
+
+.aleka-shell .aleka-kpi-card.is-highlight {
+  border-color: rgba(166, 201, 0, 0.52);
+  background: rgba(38, 22, 9, 0.8);
+}
+
+.aleka-shell .aleka-item-card,
+.aleka-shell .aleka-activity-card {
+  border-color: rgba(235, 194, 142, 0.22);
+  background: rgba(22, 11, 5, 0.62);
+}
+
+.aleka-shell .aleka-topbar {
+  border-bottom-color: rgba(235, 194, 142, 0.24);
+}
+
+.aleka-shell .aleka-tab {
+  border-color: rgba(235, 194, 142, 0.26);
+  background: rgba(28, 14, 7, 0.62);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.aleka-shell .aleka-tab.is-active {
+  border-color: rgba(166, 201, 0, 0.7);
+  background: rgba(166, 201, 0, 0.2);
+  color: #f4ffbe;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .hero-logo,
+  .floating-food-icon,
+  .tab-slide-from-right,
+  .tab-slide-from-left,
+  .nav-order-dropdown,
+  .touch-pointer-icon,
+  .pwa-dl-arrow-group,
+  .pwa-guide-overlay,
+  .aleka-live-pill i {
+    animation: none !important;
+  }
+
+  .pwa-dl-circle,
+  .pwa-dl-arrow-stem,
+  .pwa-dl-arrow-head,
+  .pwa-dl-tray {
+    stroke-dashoffset: 0 !important;
+    animation: none !important;
+  }
+
+  .reveal,
+  [data-reveal],
+  [data-ratchet],
+  [data-intro-spin] {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
 }

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { del, put } from '@vercel/blob'
 import { getAlekaSession } from '@/lib/aleka-auth'
 import { getSupabaseAdmin } from '@/lib/supabase'
+import { logTier2Activity } from '@/lib/tier2-log'
 
 export const dynamic = 'force-dynamic'
 
@@ -14,7 +15,7 @@ const ALLOWED_IMAGE_TYPES = new Set([
   'image/avif',
 ])
 
-export type NewsfeedPost = {
+export type DbNewsfeedPost = {
   id: string
   title: string
   body: string
@@ -24,29 +25,19 @@ export type NewsfeedPost = {
   updated_at: string
 }
 
-async function requireAdmin() {
-  const session = await getAlekaSession()
-  if (!session) {
-    return {
-      error: NextResponse.json({ error: 'Unauthorized.' }, { status: 401 }),
-      session: null,
+function normalizeOptionalImageUrl(raw: unknown): string | null {
+  const trimmed = String(raw ?? '').trim()
+  if (!trimmed) return null
+  if (trimmed.startsWith('/')) return trimmed
+  try {
+    const parsed = new URL(trimmed)
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.toString()
     }
+    return null
+  } catch {
+    return null
   }
-  return { error: null, session }
-}
-
-async function fetchPosts(): Promise<NewsfeedPost[]> {
-  const supabase = getSupabaseAdmin()
-  const { data, error } = await supabase
-    .from('newsfeed_posts')
-    .select('id, title, body, image_url, author, created_at, updated_at')
-    .order('created_at', { ascending: false })
-
-  if (error) {
-    throw new Error(error.message)
-  }
-
-  return (data ?? []) as NewsfeedPost[]
 }
 
 function getSafeExtension(file: File): string {
@@ -95,24 +86,45 @@ async function deleteBlobIfManaged(url: string | null | undefined): Promise<void
   }
 }
 
-function normalizeOptionalImageUrl(raw: unknown): string | null {
-  const trimmed = String(raw ?? '').trim()
-  if (!trimmed) return null
-  try {
-    const parsed = new URL(trimmed)
-    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-      return parsed.toString()
+async function requireAdmin() {
+  const session = await getAlekaSession()
+  if (!session) {
+    return {
+      error: NextResponse.json({ error: 'Unauthorized.' }, { status: 401 }),
+      session: null,
     }
-    return null
-  } catch {
-    return null
+  }
+  return { error: null, session }
+}
+
+function getPostLabel(title: string, body: string, hasImage: boolean): string {
+  const cleanTitle = title.trim()
+  if (cleanTitle) return cleanTitle.slice(0, 120)
+  const cleanBody = body.replace(/\s+/g, ' ').trim()
+  if (cleanBody) return cleanBody.slice(0, 80)
+  return hasImage ? 'Photo Post' : 'Untitled Post'
+}
+
+async function fetchPostsPayload() {
+  const supabase = getSupabaseAdmin()
+  const { data, error } = await supabase
+    .from('newsfeed_posts')
+    .select('id, title, body, image_url, author, created_at, updated_at')
+    .order('created_at', { ascending: false })
+
+  if (error) {
+    throw new Error(error.message)
+  }
+
+  return {
+    posts: (data ?? []) as DbNewsfeedPost[],
   }
 }
 
 export async function GET() {
   try {
-    const posts = await fetchPosts()
-    return NextResponse.json({ posts })
+    const payload = await fetchPostsPayload()
+    return NextResponse.json(payload)
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Failed to load newsfeed.'
     return NextResponse.json({ posts: [], error: message }, { status: 500 })
@@ -120,70 +132,103 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  let uploadedUrl: string | null = null
+
   try {
     const { error, session } = await requireAdmin()
-    if (error || !session) return error!
+    if (error || !session) return error
 
     const contentType = request.headers.get('content-type') || ''
-    let title = ''
-    let postBody = ''
+    let rawTitle: unknown
+    let rawBody: unknown
     let imageUrl: string | null = null
 
     if (contentType.includes('multipart/form-data')) {
       const formData = await request.formData()
-      title = String(formData.get('title') ?? '').trim().slice(0, 140)
-      postBody = String(formData.get('body') ?? '').trim().slice(0, 2000)
+      rawTitle = formData.get('title')
+      rawBody = formData.get('body')
 
       const fileEntry = formData.get('image')
       if (fileEntry instanceof File && fileEntry.size > 0) {
-        imageUrl = await uploadNewsfeedImage(fileEntry)
+        uploadedUrl = await uploadNewsfeedImage(fileEntry)
+        imageUrl = uploadedUrl
       } else {
         imageUrl = normalizeOptionalImageUrl(formData.get('image_url'))
       }
     } else {
       const json = await request.json().catch(() => null)
-      title = String(json?.title ?? '').trim().slice(0, 140)
-      postBody = String(json?.body ?? '').trim().slice(0, 2000)
+      rawTitle = json?.title
+      rawBody = json?.body
       imageUrl = normalizeOptionalImageUrl(json?.image_url)
     }
 
-    if (!postBody && !imageUrl) {
+    const title = String(rawTitle ?? '')
+      .replace(/[\r\n]+/g, ' ')
+      .trim()
+      .slice(0, 140)
+    const body = String(rawBody ?? '').trim().slice(0, 2000)
+
+    if (!title && !body && !imageUrl) {
+      if (uploadedUrl) await deleteBlobIfManaged(uploadedUrl)
       return NextResponse.json(
-        { error: 'Please provide post text or upload an image.' },
+        { error: 'Please provide a title, text, or photo.' },
         { status: 400 }
       )
     }
 
+    const now = new Date().toISOString()
     const supabase = getSupabaseAdmin()
+
     const { error: insertError } = await supabase.from('newsfeed_posts').insert({
       title,
-      body: postBody,
+      body,
       image_url: imageUrl,
       author: session.username,
+      updated_at: now,
     })
 
     if (insertError) {
-      if (imageUrl) await deleteBlobIfManaged(imageUrl)
+      if (uploadedUrl) await deleteBlobIfManaged(uploadedUrl)
       throw new Error(insertError.message)
     }
 
-    const posts = await fetchPosts()
-    return NextResponse.json({ posts }, { status: 201 })
+    const detailsParts: string[] = []
+    if (body) {
+      detailsParts.push(body.replace(/\s+/g, ' ').slice(0, 140))
+    }
+    if (imageUrl) {
+      detailsParts.push('Includes photo')
+    }
+
+    await logTier2Activity(session, {
+      section: 'newsfeed',
+      action: 'Published Post',
+      targetLabel: getPostLabel(title, body, Boolean(imageUrl)),
+      details: detailsParts.length > 0 ? detailsParts.join(' · ') : 'Published to ምን አዲስ?',
+    })
+
+    const payload = await fetchPostsPayload()
+    return NextResponse.json(payload, { status: 201 })
   } catch (err) {
+    if (uploadedUrl) await deleteBlobIfManaged(uploadedUrl)
     const message = err instanceof Error ? err.message : 'Failed to publish post.'
     return NextResponse.json({ error: message }, { status: 500 })
   }
 }
 
 export async function PATCH(request: Request) {
+  let uploadedUrl: string | null = null
+
   try {
-    const { error } = await requireAdmin()
-    if (error) return error
+    const { error, session } = await requireAdmin()
+    if (error || !session) return error
 
     const contentType = request.headers.get('content-type') || ''
     let id = ''
-    let title: string | undefined
-    let postBody: string | undefined
+    let titleRaw: unknown
+    let bodyRaw: unknown
+    let hasTitle = false
+    let hasBody = false
     let newImageFile: File | null = null
     let removeImage = false
     let explicitImageUrl: string | null | undefined
@@ -192,10 +237,12 @@ export async function PATCH(request: Request) {
       const formData = await request.formData()
       id = String(formData.get('id') ?? '').trim()
       if (formData.has('title')) {
-        title = String(formData.get('title') ?? '').trim().slice(0, 140)
+        hasTitle = true
+        titleRaw = formData.get('title')
       }
       if (formData.has('body')) {
-        postBody = String(formData.get('body') ?? '').trim().slice(0, 2000)
+        hasBody = true
+        bodyRaw = formData.get('body')
       }
       removeImage = String(formData.get('remove_image') ?? '') === 'true'
       const fileEntry = formData.get('image')
@@ -208,10 +255,12 @@ export async function PATCH(request: Request) {
       const json = await request.json().catch(() => null)
       id = String(json?.id ?? '').trim()
       if (json?.title !== undefined) {
-        title = String(json.title).trim().slice(0, 140)
+        hasTitle = true
+        titleRaw = json.title
       }
       if (json?.body !== undefined) {
-        postBody = String(json.body).trim().slice(0, 2000)
+        hasBody = true
+        bodyRaw = json.body
       }
       removeImage = Boolean(json?.remove_image)
       if (json?.image_url !== undefined) {
@@ -235,9 +284,18 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: 'Post not found.' }, { status: 404 })
     }
 
-    let nextImageUrl: string | null = existing.image_url
-    let uploadedUrl: string | null = null
+    const nextTitle = hasTitle
+      ? String(titleRaw ?? '')
+          .replace(/[\r\n]+/g, ' ')
+          .trim()
+          .slice(0, 140)
+      : existing.title
 
+    const nextBody = hasBody
+      ? String(bodyRaw ?? '').trim().slice(0, 2000)
+      : existing.body
+
+    let nextImageUrl: string | null = existing.image_url
     if (newImageFile) {
       uploadedUrl = await uploadNewsfeedImage(newImageFile)
       nextImageUrl = uploadedUrl
@@ -247,13 +305,10 @@ export async function PATCH(request: Request) {
       nextImageUrl = explicitImageUrl
     }
 
-    const nextBody = postBody !== undefined ? postBody : existing.body
-    const nextTitle = title !== undefined ? title : existing.title
-
-    if (!nextBody && !nextImageUrl) {
+    if (!nextTitle && !nextBody && !nextImageUrl) {
       if (uploadedUrl) await deleteBlobIfManaged(uploadedUrl)
       return NextResponse.json(
-        { error: 'Post must have either text or an image.' },
+        { error: 'Post cannot be completely empty.' },
         { status: 400 }
       )
     }
@@ -277,9 +332,24 @@ export async function PATCH(request: Request) {
       await deleteBlobIfManaged(existing.image_url)
     }
 
-    const posts = await fetchPosts()
-    return NextResponse.json({ posts })
+    const changes: string[] = []
+    if (nextTitle !== existing.title) changes.push('Updated title')
+    if (nextBody !== existing.body) changes.push('Updated text')
+    if (nextImageUrl !== existing.image_url) {
+      changes.push(nextImageUrl ? 'Updated photo' : 'Removed photo')
+    }
+
+    await logTier2Activity(session, {
+      section: 'newsfeed',
+      action: 'Edited Post',
+      targetLabel: getPostLabel(nextTitle, nextBody, Boolean(nextImageUrl)),
+      details: changes.length > 0 ? changes.join(' · ') : 'Saved post changes',
+    })
+
+    const payload = await fetchPostsPayload()
+    return NextResponse.json(payload)
   } catch (err) {
+    if (uploadedUrl) await deleteBlobIfManaged(uploadedUrl)
     const message = err instanceof Error ? err.message : 'Failed to update post.'
     return NextResponse.json({ error: message }, { status: 500 })
   }
@@ -287,12 +357,12 @@ export async function PATCH(request: Request) {
 
 export async function DELETE(request: Request) {
   try {
-    const { error } = await requireAdmin()
-    if (error) return error
+    const { error, session } = await requireAdmin()
+    if (error || !session) return error
 
-    const body = await request.json().catch(() => null)
+    const json = await request.json().catch(() => null)
     const url = new URL(request.url)
-    const id = String(body?.id ?? url.searchParams.get('id') ?? '').trim()
+    const id = String(json?.id ?? url.searchParams.get('id') ?? '').trim()
 
     if (!id) {
       return NextResponse.json({ error: 'Post ID is required.' }, { status: 400 })
@@ -301,7 +371,7 @@ export async function DELETE(request: Request) {
     const supabase = getSupabaseAdmin()
     const { data: existing, error: findError } = await supabase
       .from('newsfeed_posts')
-      .select('id, image_url')
+      .select('id, title, body, image_url')
       .eq('id', id)
       .maybeSingle()
 
@@ -323,8 +393,19 @@ export async function DELETE(request: Request) {
       await deleteBlobIfManaged(existing.image_url)
     }
 
-    const posts = await fetchPosts()
-    return NextResponse.json({ posts })
+    await logTier2Activity(session, {
+      section: 'newsfeed',
+      action: 'Deleted Post',
+      targetLabel: getPostLabel(
+        existing.title ?? '',
+        existing.body ?? '',
+        Boolean(existing.image_url)
+      ),
+      details: existing.image_url ? 'Removed post and attached photo' : 'Removed text post',
+    })
+
+    const payload = await fetchPostsPayload()
+    return NextResponse.json(payload)
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Failed to delete post.'
     return NextResponse.json({ error: message }, { status: 500 })

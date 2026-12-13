@@ -1,0 +1,40 @@
+{
+  "id": "/aleka?pwa=admin",
+  "name": "ጉቸል ADMIN",
+  "short_name": "ጉቸል ADMIN",
+  "description": "Guchel Ma'ed Aleka Admin Portal — Menu, Newsfeed, Reviews & Analytics.",
+  "start_url": "/aleka?source=pwa",
+  "scope": "/aleka",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#160c06",
+  "theme_color": "#1e1008",
+  "lang": "en",
+  "categories": ["business", "productivity"],
+  "icons": [
+    {
+      "src": "/api/pwa-icon?size=192&variant=admin",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/api/pwa-icon?size=192&variant=admin&maskable=1",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/api/pwa-icon?size=512&variant=admin",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/api/pwa-icon?size=512&variant=admin&maskable=1",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

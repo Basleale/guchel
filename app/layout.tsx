@@ -1,39 +1,48 @@
-import { Analytics } from '@vercel/analytics/next'
 import type { Metadata, Viewport } from 'next'
 import './globals.css'
 
 export const metadata: Metadata = {
-  title: 'ጉቸል ማዕድ | በትጋት የተሰራ፣ በፍቅር የቀረበ',
-  description: 'ጉቸል ማዕድ — የኢትዮጵያ ባህላዊ ምግብ፣ በትጋት የተሰራ እና በፍቅር የቀረበ። ሰሚት ሳፋሪ፣ አዲስ አበባ።',
-  generator: 'v0.app',
-  other: {
-    google: 'notranslate',
+  title: "ጉቸል ማዕድ — Guchel Ma'ed",
+  description:
+    'በትጋት የተሰራ፣ በፍቅር የቀረበ — Traditional Ethiopian Kitchen in Summit Safari, Addis Ababa.',
+  applicationName: 'ጉቸል ማዕድ',
+  manifest: '/manifest.json',
+  appleWebApp: {
+    capable: true,
+    title: 'ጉቸል ማዕድ',
+    statusBarStyle: 'black-translucent',
   },
   icons: {
     icon: [
       {
-        url: '/icon-light-32x32.png',
-        media: '(prefers-color-scheme: light)',
+        url: '/api/pwa-icon?size=192&variant=public',
+        sizes: '192x192',
+        type: 'image/png',
       },
       {
-        url: '/icon-dark-32x32.png',
-        media: '(prefers-color-scheme: dark)',
-      },
-      {
-        url: '/icon.svg',
-        type: 'image/svg+xml',
+        url: '/api/pwa-icon?size=512&variant=public',
+        sizes: '512x512',
+        type: 'image/png',
       },
     ],
-    apple: '/apple-icon.png',
+    apple: [
+      {
+        url: '/api/pwa-icon?size=180&variant=public',
+        sizes: '180x180',
+        type: 'image/png',
+      },
+    ],
+  },
+  formatDetection: {
+    telephone: false,
   },
 }
 
 export const viewport: Viewport = {
-  colorScheme: 'light dark',
-  themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#eadbc6' },
-    { media: '(prefers-color-scheme: dark)', color: '#23180f' },
-  ],
+  themeColor: '#24130a',
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
 }
 
 export default function RootLayout({
@@ -42,11 +51,16 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="am" translate="no" className="notranslate">
-      <body className="antialiased">
-        {children}
-        {process.env.NODE_ENV === 'production' && <Analytics />}
-      </body>
+    <html lang="am">
+      <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        <link
+          href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500;1,600&family=Noto+Sans+Ethiopic:wght@400;500;600;700;800&display=swap"
+          rel="stylesheet"
+        />
+      </head>
+      <body>{children}</body>
     </html>
   )
 }

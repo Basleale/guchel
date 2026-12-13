@@ -11,8 +11,8 @@ const GUCHEL_MAPS_URL =
 
 type GateState =
   | { status: 'checking' }
-  | { status: 'allowed'; distanceMeters: number; accuracyMeters: number | null }
-  | { status: 'outside'; distanceMeters: number; accuracyMeters: number | null }
+  | { status: 'allowed'; distanceMeters: number }
+  | { status: 'outside' }
   | { status: 'denied' }
   | { status: 'unsupported' }
   | { status: 'error'; message: string }
@@ -43,13 +43,6 @@ function getDistanceMeters(
   return R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)))
 }
 
-function formatDistance(meters: number): string {
-  if (meters < 1000) {
-    return `${Math.round(meters)} m`
-  }
-  return `${(meters / 1000).toFixed(2)} km`
-}
-
 export default function ChewataPage() {
   const [gate, setGate] = useState<GateState>({ status: 'checking' })
   const [activeGame, setActiveGame] = useState<GameId>('chess')
@@ -70,14 +63,11 @@ export default function ChewataPage() {
           GUCHEL_COORDS.lat,
           GUCHEL_COORDS.lng
         )
-        const accuracyMeters = Number.isFinite(position.coords.accuracy)
-          ? Math.round(position.coords.accuracy)
-          : null
 
         if (distanceMeters <= LOUNGE_RADIUS_METERS) {
-          setGate({ status: 'allowed', distanceMeters, accuracyMeters })
+          setGate({ status: 'allowed', distanceMeters })
         } else {
-          setGate({ status: 'outside', distanceMeters, accuracyMeters })
+          setGate({ status: 'outside' })
         }
       },
       (err) => {
@@ -136,16 +126,9 @@ export default function ChewataPage() {
               </p>
               <p className="chewata-muted">
                 የጨዋታ ክፍላችን ጉቸል ማዕድ ድረስ መጥተው ለሚታደሙ እንግዶቻችን ብቻ የተዘጋጀ ነው።
-                ምግባችንን እየተመገቡ ቼዝ እና ሶሊቴር ለመጫወት ሰሚት ሳፋሪ ፍየል ቤት (ከዋና ጁስ ጀርባ)
+                ምግባችንን እየተመገቡ ቼዝ እና ሶሊቴር ለመጫወት ሰሚት ሳፋሪ ፍየል ቤት (ከዊና ጁስ ጀርባ)
                 ይምጡና ይጎብኙን!
               </p>
-              <div className="chewata-distance-pill">
-                You are currently <strong>{formatDistance(gate.distanceMeters)}</strong> away
-                (must be within {LOUNGE_RADIUS_METERS} m)
-                {gate.accuracyMeters !== null && (
-                  <span> · GPS accuracy ±{gate.accuracyMeters} m</span>
-                )}
-              </div>
             </>
           )}
 
@@ -208,9 +191,7 @@ export default function ChewataPage() {
         </div>
 
         <div className="chewata-topbar-right">
-          <span className="chewata-verified-badge">
-            ● At Guchel ({Math.round(gate.distanceMeters)}m)
-          </span>
+          <span className="chewata-verified-badge">● At Guchel</span>
           <a className="chewata-btn" href="/">
             Menu ↗
           </a>
