@@ -10,24 +10,31 @@ import {
 
 export const dynamic = 'force-dynamic'
 
+function cleanEnv(value: string | undefined): string {
+  if (!value) return ''
+  return value.trim().replace(/^["']|["']$/g, '').trim()
+}
+
 function safeEqual(a: string, b: string): boolean {
-  const bufA = Buffer.from(a)
-  const bufB = Buffer.from(b)
+  const bufA = Buffer.from(a, 'utf8')
+  const bufB = Buffer.from(b, 'utf8')
   if (bufA.length !== bufB.length) return false
   return crypto.timingSafeEqual(bufA, bufB)
 }
 
 function getTier1Accounts(): { username: string; password: string }[] {
-  return [
+  const candidates = [
     {
-      username: (process.env.ALEKA_TIER1_USERNAME || '').trim(),
-      password: process.env.ALEKA_TIER1_PASSWORD || '',
+      username: cleanEnv(process.env.ALEKA_TIER1_USERNAME),
+      password: cleanEnv(process.env.ALEKA_TIER1_PASSWORD),
     },
     {
-      username: (process.env.ALEKA_TIER1_USERNAME_2 || '').trim(),
-      password: process.env.ALEKA_TIER1_PASSWORD_2 || '',
+      username: cleanEnv(process.env.ALEKA_TIER1_USERNAME_2),
+      password: cleanEnv(process.env.ALEKA_TIER1_PASSWORD_2),
     },
-  ].filter((acc) => acc.username.length > 0 && acc.password.length > 0)
+  ]
+
+  return candidates.filter((acc) => acc.username.length > 0 && acc.password.length > 0)
 }
 
 export async function GET() {
@@ -63,7 +70,7 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json().catch(() => null)
     const username = String(body?.username || '').trim()
-    const password = String(body?.password || '')
+    const password = String(body?.password || '').trim()
 
     if (!username || !password) {
       return NextResponse.json(
@@ -72,7 +79,7 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // 1. Check Tier 1 accounts (env vars)
+    // 1. Check all configured Tier 1 accounts
     const tier1Accounts = getTier1Accounts()
     const matchedTier1 = tier1Accounts.find(
       (acc) =>
@@ -108,6 +115,13 @@ export async function POST(request: NextRequest) {
       await setAlekaSessionCookie(response, user)
       return response
     }
+
+    console.warn(
+      'POST /api/aleka/auth failed login for:',
+      username,
+      '| Loaded Tier 1 usernames:',
+      tier1Accounts.map((a) => `${a.username} (pwLen:${a.password.length})`)
+    )
 
     return NextResponse.json(
       { authenticated: false, error: 'Invalid username or password.' },
