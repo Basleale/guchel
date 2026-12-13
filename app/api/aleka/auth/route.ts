@@ -25,12 +25,12 @@ function safeEqual(a: string, b: string): boolean {
 function getTier1Accounts(): { username: string; password: string }[] {
   const candidates = [
     {
-      username: cleanEnv(process.env.ALEKA_TIER1_USERNAME),
-      password: cleanEnv(process.env.ALEKA_TIER1_PASSWORD),
+      username: cleanEnv(process.env.ALEKA_USERNAME || process.env.ALEKA_TIER1_USERNAME),
+      password: cleanEnv(process.env.ALEKA_PASSWORD || process.env.ALEKA_TIER1_PASSWORD),
     },
     {
-      username: cleanEnv(process.env.ALEKA_TIER1_USERNAME_2),
-      password: cleanEnv(process.env.ALEKA_TIER1_PASSWORD_2),
+      username: cleanEnv(process.env.ALEKA_TIER1_USERNAME_2 || process.env.ALEKA_USERNAME_2),
+      password: cleanEnv(process.env.ALEKA_TIER1_PASSWORD_2 || process.env.ALEKA_PASSWORD_2),
     },
   ]
 
