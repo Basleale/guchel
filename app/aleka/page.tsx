@@ -159,8 +159,8 @@ export default function AlekaPage() {
 
   // Site settings (Download button visibility toggles)
   const [siteSettings, setSiteSettings] = useState<SiteSettings>({
-    show_public_download: true,
-    show_admin_download: true,
+    show_public_download: false,
+    show_admin_download: false,
     updated_at: null,
   })
   const [settingsBusy, setSettingsBusy] = useState(false)

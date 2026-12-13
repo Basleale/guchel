@@ -479,7 +479,7 @@ export default function Page() {
   const [fastingMenu, setFastingMenu] = useState<MenuItem[]>(fallbackFastingMenu)
   const [newsPosts, setNewsPosts] = useState<NewsfeedPost[]>([])
   const [newsLoading, setNewsLoading] = useState(true)
-  const [showPublicDownload, setShowPublicDownload] = useState(true)
+  const [showPublicDownload, setShowPublicDownload] = useState(false)
   const [assetVersions, setAssetVersions] = useState<PublicAssetVersions | null>(null)
   const [inChewataRange, setInChewataRange] = useState(false)
 
